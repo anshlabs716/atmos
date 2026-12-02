@@ -28,26 +28,45 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atmos.weather.data.model.AirQualityData
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 @Composable
 fun AirQualityCard(
     airQuality: AirQualityData?,
+    onHaptic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (airQuality == null) return
 
+    var showDialog by remember { mutableStateOf(false) }
     val category = airQuality.category
     val catColor = category.color
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(MaterialTheme.shapes.large)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
+                onClick = {
+                    onHaptic()
+                    showDialog = true
+                }
+            )
             .testTag("air_quality_card"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         ),
-        shape = RoundedCornerShape(28.dp)
+        shape = MaterialTheme.shapes.large
     ) {
         Column(
             modifier = Modifier
@@ -122,6 +141,68 @@ fun AirQualityCard(
                 )
             }
         }
+    }
+
+    if (showDialog) {
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Air Quality Guide")
+                    SurfaceBadge(text = "AQI ${airQuality.aqi}", badgeColor = catColor)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${category.label}: ${category.description}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = catColor
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Pollutant Concentrations:",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "• PM2.5: %.1f µg/m³ (Fine respirable particles)\n• PM10: %.1f µg/m³ (Inhalable dust and pollen)${if (airQuality.ozone != null) "\n• Ozone (O₃): %.1f µg/m³".format(airQuality.ozone) else ""}${if (airQuality.nitrogenDioxide != null) "\n• NO₂: %.1f µg/m³".format(airQuality.nitrogenDioxide) else ""}".trimIndent(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Health & Activity Advice:",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val adviceText = when (category) {
+                        app.atmos.weather.data.model.AqiCategory.GOOD -> "Ideal air quality for all outdoor sports, running, and ventilation."
+                        app.atmos.weather.data.model.AqiCategory.MODERATE -> "Acceptable for most people. Unusually sensitive individuals should monitor respiratory symptoms."
+                        app.atmos.weather.data.model.AqiCategory.UNHEALTHY_SENSITIVE -> "People with asthma, children, and elderly should reduce strenuous outdoor exertion."
+                        app.atmos.weather.data.model.AqiCategory.UNHEALTHY -> "Avoid prolonged outdoor workouts. Wear an N95/FFP2 mask if commuting along busy roadways."
+                        app.atmos.weather.data.model.AqiCategory.VERY_UNHEALTHY,
+                        app.atmos.weather.data.model.AqiCategory.HAZARDOUS -> "Stay indoors with windows closed. Run an indoor HEPA air purifier."
+                        else -> "Monitor air quality conditions before planning outdoor activities."
+                    }
+                    Text(
+                        text = adviceText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 

@@ -38,6 +38,47 @@ class MainActivity : ComponentActivity() {
             SettingsViewModel.Factory(repository)
         }
 
+        val permissionLauncher = registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+        ) { permissions ->
+            val fineGranted = permissions[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
+            val coarseGranted = permissions[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            if (fineGranted || coarseGranted) {
+                locationsViewModel.requestCurrentGpsLocation(
+                    context = this,
+                    onSuccess = { weatherViewModel.refresh() },
+                    onError = {}
+                )
+            }
+        }
+
+        // On first boot, immediately request location and notification permissions
+        val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+            this,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        if (!hasFine && !hasCoarse) {
+            val perms = mutableListOf(
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                perms.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permissionLauncher.launch(perms.toTypedArray())
+        } else {
+            locationsViewModel.requestCurrentGpsLocation(
+                context = this,
+                onSuccess = { weatherViewModel.refresh() },
+                onError = {}
+            )
+        }
+
         setContent {
             val preferences by settingsViewModel.userPreferences.collectAsStateWithLifecycle()
 

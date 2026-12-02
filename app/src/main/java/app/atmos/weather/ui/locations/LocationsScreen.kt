@@ -1,7 +1,6 @@
 package app.atmos.weather.ui.locations
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +34,7 @@ import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -48,12 +48,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +75,7 @@ fun LocationsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val savedLocations by viewModel.savedLocations.collectAsStateWithLifecycle()
     val selectedLocationId by viewModel.selectedLocationId.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -76,7 +83,8 @@ fun LocationsScreen(
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
     val isLocating by viewModel.isLocating.collectAsStateWithLifecycle()
 
-    // Real Android Location Permission Launcher
+    var showPrivacyTipDialog by remember { mutableStateOf(false) }
+
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -156,6 +164,7 @@ fun LocationsScreen(
         // "Use Current GPS Location" Button
         Button(
             onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val hasFine = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.ACCESS_FINE_LOCATION
@@ -243,14 +252,16 @@ fun LocationsScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.addLocation(result)
                                 onLocationSelected()
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("search_result_${result.name}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = result.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -311,20 +322,37 @@ fun LocationsScreen(
                     canMoveUp = index > 0,
                     canMoveDown = index < savedLocations.size - 1,
                     onSelect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         viewModel.selectLocation(loc.id)
                         onLocationSelected()
                     },
-                    onDelete = { viewModel.removeLocation(loc.id) },
-                    onMoveUp = { viewModel.moveLocationUp(index) },
-                    onMoveDown = { viewModel.moveLocationDown(index) }
+                    onDelete = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.removeLocation(loc.id)
+                    },
+                    onMoveUp = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.moveLocationUp(index)
+                    },
+                    onMoveDown = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.moveLocationDown(index)
+                    }
                 )
             }
 
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showPrivacyTipDialog = true
+                        }
+                        .testTag("locations_privacy_tip")
                 ) {
                     Row(
                         modifier = Modifier.padding(16.dp),
@@ -338,7 +366,7 @@ fun LocationsScreen(
                             modifier = Modifier.size(24.dp)
                         )
                         Text(
-                            text = "Manual search works seamlessly worldwide without granting GPS permissions.",
+                            text = "Manual search works worldwide without GPS permissions. Tap for location privacy info.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -346,6 +374,25 @@ fun LocationsScreen(
                 }
             }
         }
+    }
+
+    if (showPrivacyTipDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyTipDialog = false },
+            title = { Text("Location & Multi-City Navigation") },
+            text = {
+                Text(
+                    text = "• Your saved cities and GPS coordinates stay strictly on your device.\n• Swipe left or right anywhere on the home weather screen to switch between your saved cities.\n• Reorder your preferred cities with the up and down arrows.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyTipDialog = false }) {
+                    Text("Got It")
+                }
+            }
+        )
     }
 }
 
@@ -364,18 +411,18 @@ private fun SavedLocationCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable { onSelect() }
             .testTag("location_card_${location.name}"),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         ),
-        shape = RoundedCornerShape(22.dp)
+        shape = MaterialTheme.shapes.large
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -415,12 +462,14 @@ private fun SavedLocationCard(
                 }
             }
 
-            // Reorder and Delete Controls
+            // Accessible 48dp Reorder and Delete Controls
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (canMoveUp) {
                     IconButton(
                         onClick = onMoveUp,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("move_up_${location.name}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowUp,
@@ -433,7 +482,9 @@ private fun SavedLocationCard(
                 if (canMoveDown) {
                     IconButton(
                         onClick = onMoveDown,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("move_down_${location.name}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
@@ -447,13 +498,13 @@ private fun SavedLocationCard(
                     IconButton(
                         onClick = onDelete,
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .testTag("delete_location_${location.name}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
                             contentDescription = "Delete location",
-                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                         )
                     }
                 }

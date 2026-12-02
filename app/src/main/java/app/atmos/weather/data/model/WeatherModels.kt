@@ -19,23 +19,23 @@ enum class WeatherCondition(
     val title: String,
     val group: WeatherConditionGroup
 ) {
-    CLEAR_SKY("Clear sky", WeatherConditionGroup.CLEAR),
-    MAINLY_CLEAR("Mainly clear", WeatherConditionGroup.CLEAR),
-    PARTLY_CLOUDY("Partly cloudy", WeatherConditionGroup.PARTLY_CLOUDY),
-    OVERCAST("Overcast", WeatherConditionGroup.CLOUDY),
-    FOG("Foggy", WeatherConditionGroup.FOG),
+    CLEAR_SKY("Sunny & clear", WeatherConditionGroup.CLEAR),
+    MAINLY_CLEAR("Mostly sunny", WeatherConditionGroup.CLEAR),
+    PARTLY_CLOUDY("Sun & clouds", WeatherConditionGroup.PARTLY_CLOUDY),
+    OVERCAST("Cloudy skies", WeatherConditionGroup.CLOUDY),
+    FOG("Foggy & hazy", WeatherConditionGroup.FOG),
     DEPOSITING_RIME_FOG("Freezing fog", WeatherConditionGroup.FOG),
     LIGHT_DRIZZLE("Light drizzle", WeatherConditionGroup.DRIZZLE),
-    MODERATE_DRIZZLE("Moderate drizzle", WeatherConditionGroup.DRIZZLE),
+    MODERATE_DRIZZLE("Steady drizzle", WeatherConditionGroup.DRIZZLE),
     DENSE_DRIZZLE("Dense drizzle", WeatherConditionGroup.DRIZZLE),
     LIGHT_RAIN("Light rain", WeatherConditionGroup.RAIN),
-    MODERATE_RAIN("Moderate rain", WeatherConditionGroup.RAIN),
-    HEAVY_RAIN("Heavy rain", WeatherConditionGroup.RAIN),
-    LIGHT_SNOW("Light snow", WeatherConditionGroup.SNOW),
-    MODERATE_SNOW("Moderate snow", WeatherConditionGroup.SNOW),
-    HEAVY_SNOW("Heavy snow", WeatherConditionGroup.SNOW),
-    THUNDERSTORM("Thunderstorm", WeatherConditionGroup.THUNDERSTORM),
-    THUNDERSTORM_HAIL("Thunderstorm with hail", WeatherConditionGroup.THUNDERSTORM);
+    MODERATE_RAIN("Rain showers", WeatherConditionGroup.RAIN),
+    HEAVY_RAIN("Heavy downpours", WeatherConditionGroup.RAIN),
+    LIGHT_SNOW("Snow flurries", WeatherConditionGroup.SNOW),
+    MODERATE_SNOW("Snow showers", WeatherConditionGroup.SNOW),
+    HEAVY_SNOW("Heavy snowfall", WeatherConditionGroup.SNOW),
+    THUNDERSTORM("Thunderstorms", WeatherConditionGroup.THUNDERSTORM),
+    THUNDERSTORM_HAIL("Hail & thunderstorms", WeatherConditionGroup.THUNDERSTORM);
 
     companion object {
         fun fromWmoCode(code: Int): WeatherCondition {
@@ -60,29 +60,53 @@ enum class WeatherCondition(
             }
         }
 
-        fun toPlainEnglishDescription(code: Int, isDay: Boolean, precipProb: Int = 0): String {
+        fun toPlainEnglishDescription(
+            code: Int,
+            isDay: Boolean,
+            precipProb: Int = 0,
+            tempCelsius: Double = 20.0
+        ): String {
             return when (code) {
-                0 -> if (isDay) "Clear, sunny skies" else "Clear skies tonight"
-                1 -> if (isDay) "Mainly sunny with clear skies" else "Mostly clear night"
-                2 -> "A mix of sun and clouds"
-                3 -> "Cloudy skies all day"
-                45, 48 -> "Foggy conditions with reduced visibility"
-                51, 53 -> "Light patchy drizzle"
-                55 -> "Steady dense drizzle"
-                56, 57 -> "Freezing drizzle"
-                61 -> if (precipProb < 50) "A few light showers are possible" else "Light rain expected"
-                63 -> "Moderate rain throughout the area"
-                65 -> "Heavy rainfall and wet conditions"
-                66, 67 -> "Freezing rain with icy surfaces"
-                71, 77 -> "Light snow flurries"
-                73 -> "Steady moderate snowfall"
-                75 -> "Heavy snowfall with snow accumulation"
-                80, 81 -> "Scattered passing rain showers"
-                82 -> "Violent torrential downpours"
-                85, 86 -> "Passing snow showers"
-                95 -> "Thunderstorms with active lightning"
-                96, 99 -> "Severe thunderstorms with hail"
-                else -> if (isDay) "Partly sunny" else "Partly cloudy tonight"
+                0 -> when {
+                    !isDay -> "Starry, clear skies tonight"
+                    tempCelsius >= 30.0 -> "Hot sunny day, stay hydrated"
+                    tempCelsius >= 22.0 -> "Warm and sunny with clear blue skies"
+                    tempCelsius <= 8.0 -> "Crisp, cold and sunny"
+                    else -> "Bright sunny day with clear skies"
+                }
+                1 -> when {
+                    !isDay -> "Mostly clear skies tonight"
+                    precipProb > 30 -> "Mostly sunny with a slight chance of showers"
+                    tempCelsius >= 28.0 -> "Warm with sunny intervals"
+                    else -> "Mostly sunny day with a gentle breeze"
+                }
+                2 -> when {
+                    !isDay -> "Passing clouds with moonlight"
+                    precipProb >= 40 -> "Sunny with a chance of passing showers"
+                    else -> "Pleasant mix of sunshine and clouds"
+                }
+                3 -> when {
+                    !isDay -> "Cloudy and overcast tonight"
+                    precipProb >= 50 -> "Gloomy overcast day with rain likely"
+                    else -> "Cloudy and overcast, but mostly dry"
+                }
+                45, 48 -> "Foggy and hazy with reduced visibility"
+                51, 53 -> "Light patchy drizzle, damp outside"
+                55 -> "Steady dense drizzle, grab an umbrella"
+                56, 57 -> "Freezing drizzle with icy patches"
+                61 -> if (precipProb < 40) "Passing light showers" else "Light rain, umbrella advised"
+                63 -> "Steady rain showers throughout the day"
+                65 -> "Heavy downpours, wet roads ahead"
+                66, 67 -> "Freezing rain with slick road conditions"
+                71, 77 -> "Light gentle snow flurries"
+                73 -> "Steady snow showers falling"
+                75 -> "Heavy snowfall with snow on ground"
+                80, 81 -> "Scattered rain showers passing by"
+                82 -> "Heavy torrential rain downpours"
+                85, 86 -> "Passing snow squalls"
+                95 -> "Thunderstorms with lightning flashes"
+                96, 99 -> "Severe storm with hail and heavy wind"
+                else -> if (isDay) "Pleasant partly sunny day" else "Partly cloudy tonight"
             }
         }
     }
@@ -168,3 +192,35 @@ data class WeatherOverview(
     val moonData: MoonData? = null,
     val daySummary: String = ""
 )
+
+fun formatDaySummary(overview: WeatherOverview, tempUnit: TemperatureUnit): String {
+    val todayForecast = overview.daily.firstOrNull()
+    val maxCelsius = todayForecast?.tempMax ?: overview.current.temperature
+    val minCelsius = todayForecast?.tempMin ?: overview.current.temperature
+    val formattedHigh = tempUnit.formatWithUnit(maxCelsius)
+    val formattedLow = tempUnit.formatWithUnit(minCelsius)
+    val precipProb = todayForecast?.precipitationProbabilityMax ?: 0
+    val code = overview.current.weatherCode
+    val uv = overview.current.uvIndex
+    val wind = overview.current.windSpeed
+
+    return when {
+        code in listOf(95, 96, 99) ->
+            "Thunderstorms active nearby with highs near $formattedHigh. Stay indoors if thunder is heard."
+        precipProb >= 65 ->
+            "Rain is likely today with highs near $formattedHigh and lows around $formattedLow."
+        uv >= 8.0 && overview.current.isDay ->
+            "Hot and sunny with highs around $formattedHigh and high UV — protect your skin."
+        precipProb in 30..64 ->
+            "A few passing showers possible today with highs near $formattedHigh."
+        code in listOf(71, 73, 75, 77, 85, 86) ->
+            "Snowy conditions today ranging from $formattedLow to $formattedHigh."
+        wind >= 40.0 ->
+            "Breezy conditions with strong gusts and highs near $formattedHigh."
+        code == 0 || code == 1 ->
+            "Clear, bright skies today with highs around $formattedHigh and lows near $formattedLow."
+        else ->
+            "A mix of sun and clouds with highs near $formattedHigh and lows around $formattedLow."
+    }
+}
+

@@ -1,19 +1,27 @@
 package app.atmos.weather.ui.settings
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Compress
@@ -36,7 +47,9 @@ import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.Schedule
@@ -45,8 +58,12 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +74,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -65,7 +83,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,12 +94,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.atmos.weather.MainActivity
+import app.atmos.weather.R
 import app.atmos.weather.data.model.AnimationIntensity
 import app.atmos.weather.data.model.BackgroundRefreshInterval
 import app.atmos.weather.data.model.CardCornerRadius
@@ -90,10 +122,13 @@ import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.ThemeMode
 import app.atmos.weather.data.model.ThemePalette
 import app.atmos.weather.data.model.TimeFormat
+import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.VisibilityUnit
 import app.atmos.weather.data.model.WeatherIconStyle
 import app.atmos.weather.data.model.WeatherProviderType
 import app.atmos.weather.data.model.WindSpeedUnit
+import app.atmos.weather.ui.theme.getPalettePrimary
+import app.atmos.weather.workers.WeatherSyncWorker
 
 @Composable
 fun SettingsScreen(
@@ -101,26 +136,58 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val connectionTestResult by viewModel.connectionTestResult.collectAsStateWithLifecycle()
     val isTestingConnection by viewModel.isTestingConnection.collectAsStateWithLifecycle()
 
+    val haptic = LocalHapticFeedback.current
+    fun triggerHaptic() {
+        if (preferences.hapticFeedbackEnabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showShortcutDialog by remember { mutableStateOf(false) }
+    var permissionRefreshTick by remember { mutableIntStateOf(0) }
+
+    // Re-check system permissions & battery optimization status whenever returning from Android Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Runtime Permission Launcher for POST_NOTIFICATIONS
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
+        permissionRefreshTick++
         if (isGranted) {
             viewModel.toggleAlertNotifications(true)
+            WeatherSyncWorker.sendTestNotification(context)
         }
     }
 
-    // Runtime Permission Launcher for Location
+    // Runtime Permission Launcher for Foreground Location
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { _ ->
+        permissionRefreshTick++
+    }
+
+    // Runtime Permission Launcher for Background Location
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        permissionRefreshTick++
+    }
 
     LazyColumn(
         modifier = modifier
@@ -141,7 +208,6 @@ fun SettingsScreen(
         // Section 1: Units of Measurement
         item {
             SettingsCategoryCard(title = "Units of Measurement") {
-                // Temperature
                 UnitSelectorRow(
                     label = "Temperature",
                     icon = Icons.Outlined.Thermostat,
@@ -150,10 +216,10 @@ fun SettingsScreen(
                         TemperatureUnit.FAHRENHEIT to "Fahrenheit (°F)"
                     ),
                     selected = preferences.tempUnit,
-                    onSelect = { viewModel.setTempUnit(it) }
+                    onSelect = { triggerHaptic(); viewModel.setTempUnit(it) },
+                    testTagPrefix = "unit_temp"
                 )
 
-                // Wind Speed
                 UnitSelectorRow(
                     label = "Wind Speed",
                     icon = Icons.Outlined.Speed,
@@ -164,10 +230,10 @@ fun SettingsScreen(
                         WindSpeedUnit.KNOTS to "kn"
                     ),
                     selected = preferences.speedUnit,
-                    onSelect = { viewModel.setSpeedUnit(it) }
+                    onSelect = { triggerHaptic(); viewModel.setSpeedUnit(it) },
+                    testTagPrefix = "unit_wind"
                 )
 
-                // Precipitation
                 UnitSelectorRow(
                     label = "Precipitation",
                     icon = Icons.Outlined.WaterDrop,
@@ -176,10 +242,10 @@ fun SettingsScreen(
                         PrecipitationUnit.INCHES to "Inches (in)"
                     ),
                     selected = preferences.precipUnit,
-                    onSelect = { viewModel.setPrecipUnit(it) }
+                    onSelect = { triggerHaptic(); viewModel.setPrecipUnit(it) },
+                    testTagPrefix = "unit_precip"
                 )
 
-                // Pressure
                 UnitSelectorRow(
                     label = "Atmospheric Pressure",
                     icon = Icons.Outlined.Compress,
@@ -190,10 +256,10 @@ fun SettingsScreen(
                         PressureUnit.MBAR to "mbar"
                     ),
                     selected = preferences.pressureUnit,
-                    onSelect = { viewModel.setPressureUnit(it) }
+                    onSelect = { triggerHaptic(); viewModel.setPressureUnit(it) },
+                    testTagPrefix = "unit_pressure"
                 )
 
-                // Visibility
                 UnitSelectorRow(
                     label = "Visibility",
                     icon = Icons.Outlined.Visibility,
@@ -202,10 +268,10 @@ fun SettingsScreen(
                         VisibilityUnit.MILES to "Miles (mi)"
                     ),
                     selected = preferences.visibilityUnit,
-                    onSelect = { viewModel.setVisibilityUnit(it) }
+                    onSelect = { triggerHaptic(); viewModel.setVisibilityUnit(it) },
+                    testTagPrefix = "unit_vis"
                 )
 
-                // Time Display
                 UnitSelectorRow(
                     label = "Time Display",
                     icon = Icons.Outlined.Schedule,
@@ -214,7 +280,8 @@ fun SettingsScreen(
                         TimeFormat.H12 to "12-Hour (2:30 PM)"
                     ),
                     selected = preferences.timeFormat,
-                    onSelect = { viewModel.setTimeFormat(it) }
+                    onSelect = { triggerHaptic(); viewModel.setTimeFormat(it) },
+                    testTagPrefix = "unit_time"
                 )
             }
         }
@@ -231,10 +298,10 @@ fun SettingsScreen(
                         ThemeMode.DARK to "Dark"
                     ),
                     selected = preferences.themeMode,
-                    onSelect = { viewModel.setThemeMode(it) }
+                    onSelect = { triggerHaptic(); viewModel.setThemeMode(it) },
+                    testTagPrefix = "theme_mode"
                 )
 
-                // Curated Accent Palettes
                 UnitSelectorRow(
                     label = "Curated Palette",
                     icon = Icons.Outlined.ColorLens,
@@ -246,10 +313,18 @@ fun SettingsScreen(
                         ThemePalette.OBSIDIAN_SLATE to "Slate"
                     ),
                     selected = preferences.themePalette,
-                    onSelect = { viewModel.setThemePalette(it) }
+                    onSelect = { triggerHaptic(); viewModel.setThemePalette(it) },
+                    testTagPrefix = "theme_palette",
+                    leadingBadge = { palette ->
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(getPalettePrimary(palette, isDark = false), CircleShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                        )
+                    }
                 )
 
-                // Card Corner Radius
                 UnitSelectorRow(
                     label = "Card Shape Style",
                     icon = Icons.Outlined.RoundedCorner,
@@ -259,10 +334,10 @@ fun SettingsScreen(
                         CardCornerRadius.CRISP to "Crisp (12dp)"
                     ),
                     selected = preferences.cornerRadius,
-                    onSelect = { viewModel.setCornerRadius(it) }
+                    onSelect = { triggerHaptic(); viewModel.setCornerRadius(it) },
+                    testTagPrefix = "card_shape"
                 )
 
-                // Weather Icon Style
                 UnitSelectorRow(
                     label = "Weather Icon Style",
                     icon = Icons.Outlined.Palette,
@@ -272,7 +347,20 @@ fun SettingsScreen(
                         WeatherIconStyle.FILLED to "Filled"
                     ),
                     selected = preferences.iconStyle,
-                    onSelect = { viewModel.setIconStyle(it) }
+                    onSelect = { triggerHaptic(); viewModel.setIconStyle(it) },
+                    testTagPrefix = "icon_style",
+                    leadingBadge = { style ->
+                        val previewIcon = when (style) {
+                            WeatherIconStyle.ROUNDED -> Icons.Rounded.WbSunny
+                            WeatherIconStyle.OUTLINED -> Icons.Outlined.WbSunny
+                            WeatherIconStyle.FILLED -> Icons.Filled.WbSunny
+                        }
+                        Icon(
+                            imageVector = previewIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 )
 
                 SettingSwitchRow(
@@ -280,29 +368,38 @@ fun SettingsScreen(
                     subtitle = "Extract tones from your device wallpaper (Android 12+)",
                     icon = Icons.Outlined.Palette,
                     checked = preferences.dynamicColor,
-                    onCheckedChange = { viewModel.toggleDynamicColor(it) }
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleDynamicColor(it) },
+                    testTag = "switch_dynamic_color"
+                )
+
+                SettingActionRow(
+                    title = "Pin Custom Home Screen Shortcut",
+                    subtitle = "Create a launcher icon shortcut with Sun, Moon, or Storm art",
+                    icon = Icons.Outlined.Apps,
+                    onClick = { triggerHaptic(); showShortcutDialog = true },
+                    testTag = "action_custom_shortcut"
                 )
             }
         }
 
         // Section 3: Gyroscope & Motion Customization
         item {
-            SettingsCategoryCard(title = "Gyroscope & Motion Customization") {
-                // Parallax Intensity Selector
+            SettingsCategoryCard(title = "Gyroscope, Motion & Comfort") {
                 UnitSelectorRow(
                     label = "Gyroscope Parallax Intensity",
                     icon = Icons.Outlined.ScreenRotation,
                     options = listOf(
                         ParallaxIntensity.OFF to "Off",
                         ParallaxIntensity.SUBTLE to "Subtle",
-                        ParallaxIntensity.BALANCED to "Balanced (2.2x)",
-                        ParallaxIntensity.STRONG to "Strong (4.5x)"
+                        ParallaxIntensity.BALANCED to "Balanced (2.5x)",
+                        ParallaxIntensity.STRONG to "Strong (4.5x)",
+                        ParallaxIntensity.MAXIMUM to "Maximum (7x)"
                     ),
                     selected = preferences.parallaxIntensity,
-                    onSelect = { viewModel.setParallaxIntensity(it) }
+                    onSelect = { triggerHaptic(); viewModel.setParallaxIntensity(it) },
+                    testTagPrefix = "parallax"
                 )
 
-                // Animation Intensity Selector
                 UnitSelectorRow(
                     label = "Animation Pace",
                     icon = Icons.Outlined.Animation,
@@ -312,7 +409,20 @@ fun SettingsScreen(
                         AnimationIntensity.EXPRESSIVE to "Expressive"
                     ),
                     selected = preferences.animationIntensity,
-                    onSelect = { viewModel.setAnimationIntensity(it) }
+                    onSelect = { triggerHaptic(); viewModel.setAnimationIntensity(it) },
+                    testTagPrefix = "anim_pace"
+                )
+
+                UnitSelectorRow(
+                    label = "UV Sun-Safety Sensitivity",
+                    icon = Icons.Outlined.WbSunny,
+                    options = listOf(
+                        UvSensitivity.NORMAL to "Standard (UV 3+)",
+                        UvSensitivity.SENSITIVE to "Sensitive Skin (UV 2+)"
+                    ),
+                    selected = preferences.uvSensitivity,
+                    onSelect = { triggerHaptic(); viewModel.setUvSensitivity(it) },
+                    testTagPrefix = "uv_sensitivity"
                 )
 
                 SettingSwitchRow(
@@ -320,7 +430,17 @@ fun SettingsScreen(
                     subtitle = "Animated drifting clouds, rain particles, and sunlight pulse",
                     icon = Icons.Outlined.Animation,
                     checked = preferences.animationsEnabled,
-                    onCheckedChange = { viewModel.toggleAnimations(it) }
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleAnimations(it) },
+                    testTag = "switch_animations"
+                )
+
+                SettingSwitchRow(
+                    title = "Haptic Touch Feedback",
+                    subtitle = "Subtle tactile vibrations when interacting with forecast cards",
+                    icon = Icons.Outlined.Vibration,
+                    checked = preferences.hapticFeedbackEnabled,
+                    onCheckedChange = { viewModel.toggleHapticFeedback(it) },
+                    testTag = "switch_haptics"
                 )
 
                 SettingSwitchRow(
@@ -328,7 +448,8 @@ fun SettingsScreen(
                     subtitle = "Disables camera tilting and high-speed motion for accessibility",
                     icon = Icons.Outlined.Palette,
                     checked = preferences.reducedMotion,
-                    onCheckedChange = { viewModel.toggleReducedMotion(it) }
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleReducedMotion(it) },
+                    testTag = "switch_reduced_motion"
                 )
             }
         }
@@ -350,8 +471,10 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Schedule,
                     checked = sections.showHourly,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showHourly = checked) }
-                    }
+                    },
+                    testTag = "switch_section_hourly"
                 )
 
                 SettingSwitchRow(
@@ -360,8 +483,10 @@ fun SettingsScreen(
                     icon = Icons.Outlined.WaterDrop,
                     checked = sections.showPrecipitation,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showPrecipitation = checked) }
-                    }
+                    },
+                    testTag = "switch_section_precip"
                 )
 
                 SettingSwitchRow(
@@ -370,8 +495,10 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Dashboard,
                     checked = sections.showDaily,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showDaily = checked) }
-                    }
+                    },
+                    testTag = "switch_section_daily"
                 )
 
                 SettingSwitchRow(
@@ -380,18 +507,34 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Speed,
                     checked = sections.showDetails,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showDetails = checked) }
-                    }
+                    },
+                    testTag = "switch_section_details"
                 )
 
                 SettingSwitchRow(
                     title = "Sun Schedule Arc",
                     subtitle = "Show visual sunrise, sunset, and daylight arc",
-                    icon = Icons.Outlined.Thermostat,
+                    icon = Icons.Outlined.WbSunny,
                     checked = sections.showSunriseSunset,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showSunriseSunset = checked) }
-                    }
+                    },
+                    testTag = "switch_section_sun"
+                )
+
+                SettingSwitchRow(
+                    title = "Moon & Astronomy",
+                    subtitle = "Show moon phase visual, illumination %, and moonrise/moonset",
+                    icon = Icons.Outlined.Bedtime,
+                    checked = sections.showMoon,
+                    onCheckedChange = { checked ->
+                        triggerHaptic()
+                        viewModel.updateSectionConfig { it.copy(showMoon = checked) }
+                    },
+                    testTag = "switch_section_moon"
                 )
 
                 SettingSwitchRow(
@@ -400,8 +543,10 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Cloud,
                     checked = sections.showAirQuality,
                     onCheckedChange = { checked ->
+                        triggerHaptic()
                         viewModel.updateSectionConfig { it.copy(showAirQuality = checked) }
-                    }
+                    },
+                    testTag = "switch_section_aqi"
                 )
             }
         }
@@ -409,7 +554,6 @@ fun SettingsScreen(
         // Section 5: Weather Providers & API Keys
         item {
             SettingsCategoryCard(title = "Weather Providers & Connectivity") {
-                // Provider Selector
                 UnitSelectorRow(
                     label = "Active Weather Provider",
                     icon = Icons.Outlined.Cloud,
@@ -420,22 +564,24 @@ fun SettingsScreen(
                         WeatherProviderType.WEATHER_API to "WeatherAPI"
                     ),
                     selected = preferences.providerType,
-                    onSelect = { viewModel.setProvider(it) }
+                    onSelect = { triggerHaptic(); viewModel.setProvider(it) },
+                    testTagPrefix = "provider"
                 )
 
-                // Custom API Key Input if required
                 if (!preferences.providerType.isFreeNoKey) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = preferences.customApiKey,
                             onValueChange = { viewModel.setCustomApiKey(it) },
-                            label = { Text("Custom API Key (${preferences.providerType.displayName})") },
+                            label = { Text("API Key (${preferences.providerType.displayName})") },
                             placeholder = { Text("Enter your API key…") },
                             leadingIcon = {
                                 Icon(Icons.Outlined.Key, contentDescription = "API Key")
                             },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("provider_api_key_input"),
                             shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -445,7 +591,6 @@ fun SettingsScreen(
                     }
                 }
 
-                // Test Connection Button with Real Network Feedback
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -453,13 +598,15 @@ fun SettingsScreen(
                 ) {
                     Button(
                         onClick = {
+                            triggerHaptic()
                             viewModel.testProviderConnection(
                                 preferences.providerType,
                                 preferences.customApiKey
                             )
                         },
                         enabled = !isTestingConnection,
-                        shape = RoundedCornerShape(18.dp)
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.testTag("test_connectivity_btn")
                     ) {
                         if (isTestingConnection) {
                             CircularProgressIndicator(
@@ -479,7 +626,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // Test Connection Result Banner
                 AnimatedVisibility(visible = connectionTestResult != null) {
                     connectionTestResult?.let { result ->
                         Surface(
@@ -505,29 +651,41 @@ fun SettingsScreen(
             }
         }
 
-        // Section 6: Permissions & Background Sync
+        // Section 6: Permissions, Battery & Background Sync
         item {
-            SettingsCategoryCard(title = "Permissions & Background Sync") {
-                // Check actual system permission state
-                val hasFineLoc = ContextCompat.checkSelfPermission(
+            // Compute actual permission states tied to permissionRefreshTick so returning from Android Settings updates immediately
+            val (hasForegroundLoc, hasBackgroundLoc, hasNotification, isIgnoringBattery) = remember(permissionRefreshTick) {
+                val fine = ContextCompat.checkSelfPermission(
                     context, Manifest.permission.ACCESS_FINE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
-                val hasCoarseLoc = ContextCompat.checkSelfPermission(
+                val coarse = ContextCompat.checkSelfPermission(
                     context, Manifest.permission.ACCESS_COARSE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED
-                val hasNotification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val bgLoc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                } else (fine || coarse)
+                val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     ContextCompat.checkSelfPermission(
                         context, Manifest.permission.POST_NOTIFICATIONS
                     ) == PackageManager.PERMISSION_GRANTED
                 } else true
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val batteryExempt = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                listOf(fine || coarse, bgLoc, notif, batteryExempt)
+            }
 
-                // Location Permission Status Row
+            SettingsCategoryCard(title = "Permissions, Battery & Background Sync") {
+                // Foreground Location Permission
                 PermissionStatusItem(
                     title = "Location Permission",
-                    description = "Used to detect local weather. Manual city selection works without GPS.",
+                    description = "Detects live weather for your exact area.",
                     icon = Icons.Outlined.LocationOn,
-                    isGranted = hasFineLoc || hasCoarseLoc,
+                    isGranted = hasForegroundLoc,
+                    testTag = "perm_location_btn",
                     onRequest = {
+                        triggerHaptic()
                         locationPermissionLauncher.launch(
                             arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -537,20 +695,62 @@ fun SettingsScreen(
                     }
                 )
 
-                // Notification Permission Status Row
+                // Always / Background Location Permission
+                PermissionStatusItem(
+                    title = "Always-On Background Location",
+                    description = "Allows automatic weather updates while traveling.",
+                    icon = Icons.Outlined.MyLocation,
+                    isGranted = hasBackgroundLoc,
+                    testTag = "perm_bg_location_btn",
+                    onRequest = {
+                        triggerHaptic()
+                        if (!hasForegroundLoc) {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            // Android 11+ requires navigating to App Info -> Location -> Allow all the time
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                            context.startActivity(intent)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        }
+                    }
+                )
+
+                // Notification Permission
                 PermissionStatusItem(
                     title = "Notification Permission",
-                    description = "Used for severe weather warnings (storms, excessive heat, hard freeze).",
+                    description = "Delivers rain warnings, severe storm alerts, and daily summaries.",
                     icon = Icons.Outlined.Notifications,
                     isGranted = hasNotification,
+                    testTag = "perm_notification_btn",
                     onRequest = {
+                        triggerHaptic()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
                 )
 
-                // Background Refresh Interval
+                // Battery Optimization Exemption
+                PermissionStatusItem(
+                    title = "Unrestricted Battery Usage",
+                    description = "Prevents Android from pausing background weather & alert checks.",
+                    icon = Icons.Outlined.BatteryChargingFull,
+                    isGranted = isIgnoringBattery,
+                    testTag = "perm_battery_btn",
+                    onRequest = {
+                        triggerHaptic()
+                        openBatteryOptimizationSettings(context)
+                    }
+                )
+
                 UnitSelectorRow(
                     label = "Background Refresh Interval",
                     icon = Icons.Outlined.Sync,
@@ -562,33 +762,82 @@ fun SettingsScreen(
                         BackgroundRefreshInterval.HOURS_8 to "8 Hours"
                     ),
                     selected = preferences.refreshInterval,
-                    onSelect = { viewModel.setRefreshInterval(context, it) }
+                    onSelect = { triggerHaptic(); viewModel.setRefreshInterval(context, it) },
+                    testTagPrefix = "refresh_interval"
                 )
 
                 SettingSwitchRow(
                     title = "Severe Weather Alert Notifications",
-                    subtitle = "Alert you when dangerous storms or high winds are detected",
+                    subtitle = "High-priority alerts for dangerous storms or gale winds",
                     icon = Icons.Outlined.Notifications,
                     checked = preferences.weatherAlertNotifications,
-                    onCheckedChange = { viewModel.toggleAlertNotifications(it) }
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleAlertNotifications(it) },
+                    testTag = "switch_alert_notifs"
                 )
 
-                // Open Android System Settings Action
-                Button(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                        context.startActivity(intent)
-                    },
+                SettingSwitchRow(
+                    title = "Rain & Shower Warnings",
+                    subtitle = "Notify when rain chance exceeds 50% in the next 3 hours",
+                    icon = Icons.Outlined.WaterDrop,
+                    checked = preferences.rainNotifications,
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleRainNotifications(it) },
+                    testTag = "switch_rain_notifs"
+                )
+
+                SettingSwitchRow(
+                    title = "Daily Forecast Summary",
+                    subtitle = "Quiet overview notification with today's temperature & outlook",
+                    icon = Icons.Outlined.NotificationsActive,
+                    checked = preferences.dailySummaryNotification,
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleDailySummary(it) },
+                    testTag = "switch_daily_notifs"
+                )
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Open Android App Settings")
+                    OutlinedButton(
+                        onClick = {
+                            triggerHaptic()
+                            if (!hasNotification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                val sent = WeatherSyncWorker.sendTestNotification(context)
+                                Toast.makeText(
+                                    context,
+                                    if (sent) "Test notification sent" else "Enable notification permission first",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("test_notification_btn"),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Send Test Alert", fontSize = 12.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            triggerHaptic()
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_app_settings_btn"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Text("App Info Settings", fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -600,17 +849,80 @@ fun SettingsScreen(
                     title = "Privacy Policy",
                     subtitle = "No ads, no tracking, zero accounts, 100% on-device storage",
                     icon = Icons.Outlined.Security,
-                    onClick = { showPrivacyDialog = true }
+                    onClick = { triggerHaptic(); showPrivacyDialog = true },
+                    testTag = "action_privacy_policy"
                 )
 
                 SettingActionRow(
                     title = "About Atmos",
                     subtitle = "Version 1.0.0 • GPL-3.0-or-later • Open-Meteo & RainViewer",
                     icon = Icons.Outlined.Info,
-                    onClick = { showAboutDialog = true }
+                    onClick = { triggerHaptic(); showAboutDialog = true },
+                    testTag = "action_about_atmos"
                 )
             }
         }
+    }
+
+    if (showShortcutDialog) {
+        val shortcutOptions = listOf(
+            Triple("Atmos Default", R.mipmap.ic_launcher, "atmos_default"),
+            Triple("Radiant Sun", R.drawable.img_sun_radiant, "atmos_sun"),
+            Triple("Lunar Night", R.drawable.img_moon_astronomy, "atmos_moon"),
+            Triple("Clear Horizon", R.drawable.img_weather_day, "atmos_horizon")
+        )
+        AlertDialog(
+            onDismissRequest = { showShortcutDialog = false },
+            title = { Text("Pin Custom Weather Shortcut") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose an artwork icon to pin a custom Atmos shortcut directly to your device home screen:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    shortcutOptions.forEach { (label, iconRes, shortcutId) ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    pinCustomShortcut(context, shortcutId, label, iconRes)
+                                    showShortcutDialog = false
+                                }
+                                .testTag("pin_shortcut_$shortcutId"),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = iconRes),
+                                    contentDescription = label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShortcutDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (showAboutDialog) {
@@ -630,7 +942,7 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Weather Data: Open-Meteo (CC BY 4.0)\n• Radar Imagery: RainViewer & Esri\n• License: GPL-3.0-or-later\n• Platform: Native Android (API 34+)",
+                        text = "• Weather Data: Open-Meteo, BOM, OpenWeatherMap & WeatherAPI\n• Radar Imagery: RainViewer, CartoDB & Esri\n• License: GPL-3.0-or-later\n• Platform: Native Android (API 34+)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -655,7 +967,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "✓ Zero Advertising & Zero Trackers\n✓ No Account or Sign-in Required\n✓ Saved cities stored exclusively on-device\n✓ Location access is strictly optional\n✓ Weather data fetched directly from Open-Meteo without intermediaries",
+                        text = "✓ Zero Advertising & Zero Trackers\n✓ No Account or Sign-in Required\n✓ Saved cities stored exclusively on-device\n✓ Location access is strictly optional\n✓ Weather data fetched directly from chosen providers without intermediaries",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -668,6 +980,45 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@SuppressLint("BatteryLife")
+private fun openBatteryOptimizationSettings(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open battery settings", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+private fun pinCustomShortcut(context: Context, id: String, label: String, iconRes: Int) {
+    if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+        Toast.makeText(context, "Home launcher does not support pinning shortcuts", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+    }
+    val shortcut = ShortcutInfoCompat.Builder(context, id)
+        .setShortLabel("Atmos ($label)")
+        .setLongLabel("Atmos Weather - $label")
+        .setIcon(IconCompat.createWithResource(context, iconRes))
+        .setIntent(intent)
+        .build()
+
+    val pinned = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+    Toast.makeText(
+        context,
+        if (pinned) "Shortcut request sent to launcher" else "Could not pin shortcut",
+        Toast.LENGTH_SHORT
+    ).show()
 }
 
 @Composable
@@ -686,11 +1037,11 @@ private fun SettingsCategoryCard(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp)),
+                .clip(MaterialTheme.shapes.large),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
             ),
-            shape = RoundedCornerShape(26.dp)
+            shape = MaterialTheme.shapes.large
         ) {
             Column(
                 modifier = Modifier
@@ -704,13 +1055,16 @@ private fun SettingsCategoryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> UnitSelectorRow(
     label: String,
     icon: ImageVector,
     options: List<Pair<T, String>>,
     selected: T,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
+    testTagPrefix: String,
+    leadingBadge: (@Composable (T) -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -730,20 +1084,26 @@ private fun <T> UnitSelectorRow(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            options.forEach { (option, optLabel) ->
+            options.forEachIndexed { idx, (option, optLabel) ->
                 val isSelected = option == selected
                 FilterChip(
                     selected = isSelected,
                     onClick = { onSelect(option) },
+                    leadingIcon = if (leadingBadge != null) {
+                        { leadingBadge(option) }
+                    } else null,
                     label = { Text(optLabel, fontSize = 11.sp) },
                     shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.testTag("${testTagPrefix}_$idx"),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
                     )
                 )
             }
@@ -757,7 +1117,8 @@ private fun SettingSwitchRow(
     subtitle: String,
     icon: ImageVector,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
 ) {
     Row(
         modifier = Modifier
@@ -794,6 +1155,7 @@ private fun SettingSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -807,14 +1169,16 @@ private fun SettingActionRow(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    testTag: String
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -845,6 +1209,7 @@ private fun PermissionStatusItem(
     description: String,
     icon: ImageVector,
     isGranted: Boolean,
+    testTag: String,
     onRequest: () -> Unit
 ) {
     Row(
@@ -883,7 +1248,8 @@ private fun PermissionStatusItem(
         if (isGranted) {
             Surface(
                 color = Color(0xFF4CAF50).copy(alpha = 0.2f),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("${testTag}_granted")
             ) {
                 Text(
                     text = "Granted",
@@ -896,6 +1262,7 @@ private fun PermissionStatusItem(
             Button(
                 onClick = onRequest,
                 shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag(testTag),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )

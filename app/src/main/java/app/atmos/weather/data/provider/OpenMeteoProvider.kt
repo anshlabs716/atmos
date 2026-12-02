@@ -148,12 +148,21 @@ class OpenMeteoProvider(
         }
     }
 
-    override suspend fun getFullWeather(location: LocationItem): Result<WeatherOverview> =
+    override suspend fun getFullWeather(location: LocationItem, apiKey: String): Result<WeatherOverview> =
+        getFullWeatherWithModel(location, modelOverride = null)
+
+    suspend fun getFullWeatherWithModel(
+        location: LocationItem,
+        modelOverride: String? = null
+    ): Result<WeatherOverview> =
         withContext(Dispatchers.IO) {
             try {
                 val forecastResp: OpenMeteoForecastResponse = client.get("https://api.open-meteo.com/v1/forecast") {
                     parameter("latitude", location.latitude)
                     parameter("longitude", location.longitude)
+                    if (!modelOverride.isNullOrBlank()) {
+                        parameter("models", modelOverride)
+                    }
                     parameter(
                         "current",
                         "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,uv_index"
@@ -182,10 +191,23 @@ class OpenMeteoProvider(
                 }.getOrDefault(ZoneId.systemDefault())
 
                 val rawCurrent = forecastResp.current ?: throw IllegalStateException("Current weather data unavailable")
+                val nowEpoch = Instant.now().epochSecond
 
-                // Extract Dew point & visibility from nearest hourly
-                val dewPoint = forecastResp.hourly?.dewPoint2m?.firstOrNull() ?: 10.0
-                val visibility = (forecastResp.hourly?.visibility?.firstOrNull() ?: 10000.0) / 1000.0 // km
+                // Find actual current hour index in hourly arrays instead of reading midnight (index 0)
+                val hourlyTimes = forecastResp.hourly?.time.orEmpty()
+                val currentHourIdx = hourlyTimes.indexOfFirst { timeStr ->
+                    runCatching {
+                        LocalDateTime.parse(timeStr).atZone(locationZoneId).toEpochSecond() >= nowEpoch - 1800
+                    }.getOrDefault(false)
+                }.coerceAtLeast(0)
+
+                val dewPoint = forecastResp.hourly?.dewPoint2m?.getOrNull(currentHourIdx)
+                    ?: forecastResp.hourly?.dewPoint2m?.firstOrNull()
+                    ?: 10.0
+                val visibilityMeters = forecastResp.hourly?.visibility?.getOrNull(currentHourIdx)
+                    ?: forecastResp.hourly?.visibility?.firstOrNull()
+                    ?: 10000.0
+                val visibility = visibilityMeters / 1000.0 // km
 
                 // Parse Sunrise and Sunset Data first so isDay is 100% astronomical & timezone accurate
                 val dailySunrises = forecastResp.daily?.sunrise.orEmpty()
@@ -193,24 +215,22 @@ class OpenMeteoProvider(
                 val todaySunriseStr = dailySunrises.firstOrNull().orEmpty()
                 val todaySunsetStr = dailySunsets.firstOrNull().orEmpty()
 
-                val nowEpoch = Instant.now().epochSecond
-
                 val (sunriseEpoch, sunsetEpoch, sunriseFormatted, sunsetFormatted) = parseSunriseSunsetTimes(
                     todaySunriseStr,
                     todaySunsetStr,
                     locationZoneId
                 )
 
-                val sunProgress = calculateSunProgress(nowEpoch, sunriseEpoch, sunsetEpoch)
-                val isDaytime = nowEpoch in sunriseEpoch..sunsetEpoch
+                val isDaytime = rawCurrent.isDay == 1
 
-                // Calculate Pressure Trend from hourly telemetry
+                val sunProgress = calculateSunProgress(nowEpoch, sunriseEpoch, sunsetEpoch)
+
+                // Calculate Pressure Trend over the recent 3 hours around currentHourIdx
                 val hourlyPressures = forecastResp.hourly?.surfacePressure.orEmpty()
                 val currentPressure = rawCurrent.surfacePressure
-                val pressureDiff = if (hourlyPressures.size >= 4) {
-                    val pPast = hourlyPressures.getOrNull(0) ?: currentPressure
-                    if (pPast != null) currentPressure - pPast else 0.0
-                } else 0.0
+                val prevPressureIdx = (currentHourIdx - 3).coerceAtLeast(0)
+                val pPast = hourlyPressures.getOrNull(prevPressureIdx) ?: currentPressure
+                val pressureDiff = currentPressure - pPast
 
                 val pressureTrend = when {
                     pressureDiff > 1.2 -> app.atmos.weather.data.model.PressureTrend.RISING
@@ -218,11 +238,12 @@ class OpenMeteoProvider(
                     else -> app.atmos.weather.data.model.PressureTrend.STEADY
                 }
 
-                val currentProb = forecastResp.hourly?.precipitationProbability?.firstOrNull() ?: 0
+                val currentProb = forecastResp.hourly?.precipitationProbability?.getOrNull(currentHourIdx) ?: 0
                 val plainEnglishCurrent = WeatherCondition.toPlainEnglishDescription(
-                    rawCurrent.weatherCode,
-                    isDaytime,
-                    currentProb
+                    code = rawCurrent.weatherCode,
+                    isDay = isDaytime,
+                    precipProb = currentProb,
+                    tempCelsius = rawCurrent.temperature2m
                 )
 
                 val currentWeather = CurrentWeather(
@@ -245,7 +266,6 @@ class OpenMeteoProvider(
 
                 // Parse Hourly Forecasts (up to next 24 hours) using locationZoneId
                 val hourlyList = mutableListOf<HourlyForecast>()
-                val hourlyTimes = forecastResp.hourly?.time.orEmpty()
                 val hourlyTemps = forecastResp.hourly?.temperature2m.orEmpty()
                 val hourlyCodes = forecastResp.hourly?.weatherCode.orEmpty()
                 val hourlyProbs = forecastResp.hourly?.precipitationProbability.orEmpty()
@@ -505,7 +525,7 @@ class OpenMeteoProvider(
         return ((now - sunrise).toFloat() / (sunset - sunrise).toFloat()).coerceIn(0f, 1f)
     }
 
-    override suspend fun getAirQuality(latitude: Double, longitude: Double): Result<AirQualityData> =
+    override suspend fun getAirQuality(latitude: Double, longitude: Double, apiKey: String): Result<AirQualityData> =
         withContext(Dispatchers.IO) {
             try {
                 val resp: OpenMeteoAirQualityResponse =
@@ -535,7 +555,7 @@ class OpenMeteoProvider(
             }
         }
 
-    override suspend fun searchLocations(query: String): Result<List<LocationItem>> =
+    override suspend fun searchLocations(query: String, apiKey: String): Result<List<LocationItem>> =
         withContext(Dispatchers.IO) {
             if (query.trim().length < 2) return@withContext Result.success(emptyList())
             try {
@@ -564,7 +584,7 @@ class OpenMeteoProvider(
             }
         }
 
-    override suspend fun getWeatherAlerts(latitude: Double, longitude: Double): Result<List<WeatherAlert>> {
+    override suspend fun getWeatherAlerts(latitude: Double, longitude: Double, apiKey: String): Result<List<WeatherAlert>> {
         return Result.success(emptyList())
     }
 

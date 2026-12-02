@@ -94,7 +94,43 @@ enum class VisibilityUnit(val symbol: String) {
 @Serializable
 enum class TimeFormat {
     H24,
-    H12
+    H12;
+
+    fun formatTimeString(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return raw
+        if (trimmed.equals("Now", ignoreCase = true)) return "Now"
+
+        // Extract HH:mm from either "HH:mm" or ISO "yyyy-MM-ddTHH:mm"
+        val hhMm = if (trimmed.contains("T")) {
+            trimmed.substringAfter("T").take(5)
+        } else {
+            trimmed.take(5)
+        }
+        val parts = hhMm.split(":")
+        if (parts.size != 2) return trimmed
+        val hour = parts[0].toIntOrNull() ?: return trimmed
+        val minute = parts[1].toIntOrNull() ?: return trimmed
+
+        return when (this) {
+            H24 -> "%02d:%02d".format(hour, minute)
+            H12 -> {
+                val amPm = if (hour < 12) "AM" else "PM"
+                val h12 = when {
+                    hour == 0 -> 12
+                    hour > 12 -> hour - 12
+                    else -> hour
+                }
+                if (minute == 0) "$h12 $amPm" else "$h12:%02d $amPm".format(minute)
+            }
+        }
+    }
+
+    fun formatEpochMillis(epochMillis: Long): String {
+        val pattern = if (this == H24) "HH:mm" else "h:mm a"
+        val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
+        return sdf.format(java.util.Date(epochMillis))
+    }
 }
 
 @Serializable

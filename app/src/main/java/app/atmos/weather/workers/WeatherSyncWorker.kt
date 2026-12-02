@@ -61,6 +61,92 @@ class WeatherSyncWorker(
                 request
             )
         }
+
+        fun ensureChannels(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    ?: return
+
+                val alertChannel = NotificationChannel(
+                    CHANNEL_ALERTS,
+                    "Severe Weather & Rain Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Critical alerts for severe storms, incoming rain, extreme heat, and high winds"
+                    enableVibration(true)
+                }
+
+                val summaryChannel = NotificationChannel(
+                    CHANNEL_SUMMARY,
+                    "Daily Weather Summary",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Daily forecast condition updates"
+                }
+
+                manager.createNotificationChannel(alertChannel)
+                manager.createNotificationChannel(summaryChannel)
+            }
+        }
+
+        fun hasNotificationPermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else true
+        }
+
+        fun postNotification(
+            context: Context,
+            channelId: String,
+            title: String,
+            message: String,
+            notificationId: Int,
+            priority: Int = NotificationCompat.PRIORITY_HIGH
+        ): Boolean {
+            if (!hasNotificationPermission(context)) return false
+            ensureChannels(context)
+
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.atmos_app_icon)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setPriority(priority)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            return try {
+                NotificationManagerCompat.from(context).notify(notificationId, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+
+        fun sendTestNotification(context: Context): Boolean {
+            return postNotification(
+                context = context,
+                channelId = CHANNEL_ALERTS,
+                title = "Atmos Weather Alerts Active",
+                message = "Background sync, rain warnings, and severe weather notifications are working properly.",
+                notificationId = 9001,
+                priority = NotificationCompat.PRIORITY_HIGH
+            )
+        }
     }
 
     override suspend fun doWork(): Result {
@@ -74,22 +160,54 @@ class WeatherSyncWorker(
 
             if (weatherResult.isSuccess) {
                 val overview = weatherResult.getOrThrow()
+                ensureChannels(context)
 
-                createNotificationChannels()
-
-                // Check and dispatch severe weather alert notifications
-                if (prefs.weatherAlertNotifications && overview.alerts.isNotEmpty()) {
-                    val hasNotificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                    } else true
-
-                    if (hasNotificationPermission) {
+                if (hasNotificationPermission(context)) {
+                    // 1. Severe Weather Alerts
+                    if (prefs.weatherAlertNotifications && overview.alerts.isNotEmpty()) {
                         overview.alerts.forEach { alert ->
-                            sendAlertNotification(alert.title, alert.description, alert.id.hashCode())
+                            postNotification(
+                                context = context,
+                                channelId = CHANNEL_ALERTS,
+                                title = alert.title,
+                                message = alert.description,
+                                notificationId = alert.id.hashCode(),
+                                priority = NotificationCompat.PRIORITY_HIGH
+                            )
                         }
+                    }
+
+                    // 2. Upcoming Rain Probability Notification (>= 50% in next 3 hours)
+                    if (prefs.rainNotifications) {
+                        val upcomingRain = overview.hourly.take(3).maxByOrNull { it.precipitationProbability }
+                        if (upcomingRain != null && upcomingRain.precipitationProbability >= 50) {
+                            val timeLabel = prefs.timeFormat.formatTimeString(upcomingRain.hourText)
+                            postNotification(
+                                context = context,
+                                channelId = CHANNEL_ALERTS,
+                                title = "Rain Likely in ${location.name}",
+                                message = "${upcomingRain.precipitationProbability}% chance of rain around $timeLabel (${upcomingRain.condition.title}).",
+                                notificationId = 2001,
+                                priority = NotificationCompat.PRIORITY_DEFAULT
+                            )
+                        }
+                    }
+
+                    // 3. Daily Forecast Summary Notification
+                    if (prefs.dailySummaryNotification) {
+                        val today = overview.daily.firstOrNull()
+                        val tempNow = prefs.tempUnit.formatWithUnit(overview.current.temperature)
+                        val hiLo = if (today != null) {
+                            " • High ${prefs.tempUnit.format(today.tempMax)} / Low ${prefs.tempUnit.format(today.tempMin)}"
+                        } else ""
+                        postNotification(
+                            context = context,
+                            channelId = CHANNEL_SUMMARY,
+                            title = "${location.name}: $tempNow • ${overview.current.condition.title}",
+                            message = "${overview.daySummary}$hiLo",
+                            notificationId = 3001,
+                            priority = NotificationCompat.PRIORITY_LOW
+                        )
                     }
                 }
                 return Result.success()
@@ -98,58 +216,5 @@ class WeatherSyncWorker(
         } catch (_: Exception) {
             return Result.retry()
         }
-    }
-
-    private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                ?: return
-
-            val alertChannel = NotificationChannel(
-                CHANNEL_ALERTS,
-                "Severe Weather Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Critical alerts for severe storms, extreme heat, cold, and high winds"
-                enableVibration(true)
-            }
-
-            val summaryChannel = NotificationChannel(
-                CHANNEL_SUMMARY,
-                "Daily Weather Summary",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Daily forecast condition updates"
-            }
-
-            manager.createNotificationChannel(alertChannel)
-            manager.createNotificationChannel(summaryChannel)
-        }
-    }
-
-    private fun sendAlertNotification(title: String, message: String, notificationId: Int) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.atmos_app_icon)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
-        } catch (_: SecurityException) {}
     }
 }

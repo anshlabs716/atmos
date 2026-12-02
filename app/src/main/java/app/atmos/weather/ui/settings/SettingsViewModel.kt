@@ -16,6 +16,7 @@ import app.atmos.weather.data.model.ThemeMode
 import app.atmos.weather.data.model.ThemePalette
 import app.atmos.weather.data.model.TimeFormat
 import app.atmos.weather.data.model.UserPreferences
+import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.VisibilityUnit
 import app.atmos.weather.data.model.WeatherIconStyle
 import app.atmos.weather.data.model.WeatherProviderType
@@ -157,6 +158,18 @@ class SettingsViewModel(
     fun toggleDailySummary(enabled: Boolean) {
         viewModelScope.launch {
             repository.updatePreferences { it.copy(dailySummaryNotification = enabled) }
+        }
+    }
+
+    fun toggleHapticFeedback(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updatePreferences { it.copy(hapticFeedbackEnabled = enabled) }
+        }
+    }
+
+    fun setUvSensitivity(sensitivity: UvSensitivity) {
+        viewModelScope.launch {
+            repository.updatePreferences { it.copy(uvSensitivity = sensitivity) }
         }
     }
 

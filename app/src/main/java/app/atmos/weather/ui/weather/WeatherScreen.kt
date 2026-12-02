@@ -1,8 +1,5 @@
 package app.atmos.weather.ui.weather
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -17,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -26,8 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,15 +48,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.data.model.LocationItem
+import app.atmos.weather.data.model.UserPreferences
+import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.WeatherOverview
+import app.atmos.weather.data.model.formatDaySummary
+import app.atmos.weather.sensors.ParallaxOffset
 import app.atmos.weather.sensors.rememberGyroscopeParallax
-import androidx.compose.material.icons.filled.Info
 import app.atmos.weather.ui.components.AirQualityCard
 import app.atmos.weather.ui.components.DailyForecastSection
 import app.atmos.weather.ui.components.DetailMetricCards
@@ -66,15 +70,13 @@ import app.atmos.weather.ui.components.PrecipitationSection
 import app.atmos.weather.ui.components.SunriseSunsetArc
 import app.atmos.weather.ui.components.WeatherAlertBanner
 import app.atmos.weather.ui.components.WeatherHero
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeatherScreen(
     viewModel: WeatherViewModel,
     onNavigateToLocations: () -> Unit,
+    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -88,19 +90,31 @@ fun WeatherScreen(
         reducedMotion = preferences.reducedMotion
     )
 
+    val haptic = LocalHapticFeedback.current
+    val onHaptic: () -> Unit = {
+        if (preferences.hapticFeedbackEnabled) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     var totalDrag by remember { mutableFloatStateOf(0f) }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = { viewModel.refresh() },
+        onRefresh = {
+            onHaptic()
+            viewModel.refresh()
+        },
         modifier = modifier
             .fillMaxSize()
             .pointerInput(savedLocations) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
                         if (totalDrag > 120f) {
+                            onHaptic()
                             viewModel.cyclePrevLocation()
                         } else if (totalDrag < -120f) {
+                            onHaptic()
                             viewModel.cycleNextLocation()
                         }
                         totalDrag = 0f
@@ -117,14 +131,35 @@ fun WeatherScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter)
         ) {
-            // Top App Bar with City Selector Dropdown & Refresh
+            val lastUpdatedText = when (val s = uiState) {
+                is WeatherUiState.Success -> "Updated ${preferences.timeFormat.formatEpochMillis(s.overview.fetchedAtEpochMillis)}"
+                is WeatherUiState.Error -> s.cachedFallback?.let { "Cached ${preferences.timeFormat.formatEpochMillis(it.fetchedAtEpochMillis)}" }
+                else -> null
+            }
+
+            // Top App Bar with City Selector Dropdown, Clickable Pager Dots & Refresh
             WeatherTopBar(
                 selectedLocation = selectedLocation,
                 savedLocations = savedLocations,
-                onSelectLocation = { viewModel.selectLocation(it) },
-                onManageLocations = onNavigateToLocations,
-                onRefresh = { viewModel.refresh() },
+                lastUpdatedText = lastUpdatedText,
+                onSelectLocation = {
+                    onHaptic()
+                    viewModel.selectLocation(it)
+                },
+                onCycleNextLocation = {
+                    onHaptic()
+                    viewModel.cycleNextLocation()
+                },
+                onManageLocations = {
+                    onHaptic()
+                    onNavigateToLocations()
+                },
+                onRefresh = {
+                    onHaptic()
+                    viewModel.refresh()
+                },
                 isRefreshing = isRefreshing
             )
 
@@ -157,7 +192,16 @@ fun WeatherScreen(
                             overview = state.cachedFallback.copy(isCached = true),
                             preferences = preferences,
                             parallax = parallax.value,
-                            errorMessage = state.message
+                            errorMessage = state.message,
+                            onRefresh = {
+                                onHaptic()
+                                viewModel.refresh()
+                            },
+                            onOpenSettings = {
+                                onHaptic()
+                                onNavigateToSettings()
+                            },
+                            onHaptic = onHaptic
                         )
                     } else {
                         Box(
@@ -188,9 +232,13 @@ fun WeatherScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
-                                    onClick = { viewModel.refresh() },
+                                    onClick = {
+                                        onHaptic()
+                                        viewModel.refresh()
+                                    },
                                     shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("weather_retry_button")
                                 ) {
                                     Text(
                                         text = "Retry",
@@ -208,7 +256,16 @@ fun WeatherScreen(
                         overview = state.overview,
                         preferences = preferences,
                         parallax = parallax.value,
-                        errorMessage = null
+                        errorMessage = null,
+                        onRefresh = {
+                            onHaptic()
+                            viewModel.refresh()
+                        },
+                        onOpenSettings = {
+                            onHaptic()
+                            onNavigateToSettings()
+                        },
+                        onHaptic = onHaptic
                     )
                 }
             }
@@ -220,7 +277,9 @@ fun WeatherScreen(
 private fun WeatherTopBar(
     selectedLocation: LocationItem,
     savedLocations: List<LocationItem>,
+    lastUpdatedText: String? = null,
     onSelectLocation: (LocationItem) -> Unit,
+    onCycleNextLocation: () -> Unit,
     onManageLocations: () -> Unit,
     onRefresh: () -> Unit,
     isRefreshing: Boolean
@@ -247,7 +306,7 @@ private fun WeatherTopBar(
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.LocationOn,
@@ -255,11 +314,20 @@ private fun WeatherTopBar(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
-                    Text(
-                        text = selectedLocation.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Column {
+                        Text(
+                            text = selectedLocation.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (!lastUpdatedText.isNullOrBlank()) {
+                            Text(
+                                text = lastUpdatedText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
                         contentDescription = "Select City",
@@ -317,21 +385,37 @@ private fun WeatherTopBar(
             }
         }
 
-        // City Carousel Pager Dots & Refresh Action
+        // Clickable City Carousel Pager Dots & Refresh Action
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Dots
-            savedLocations.take(5).forEach { loc ->
-                Box(
+            if (savedLocations.size > 1) {
+                Surface(
+                    color = Color.Transparent,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
-                        .size(if (loc.id == selectedLocation.id) 8.dp else 5.dp)
-                        .background(
-                            if (loc.id == selectedLocation.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            CircleShape
-                        )
-                )
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onCycleNextLocation() }
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                        .testTag("location_carousel_dots")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        savedLocations.take(5).forEach { loc ->
+                            Box(
+                                modifier = Modifier
+                                    .size(if (loc.id == selectedLocation.id) 8.dp else 5.dp)
+                                    .background(
+                                        if (loc.id == selectedLocation.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        CircleShape
+                                    )
+                            )
+                        }
+                    }
+                }
             }
 
             IconButton(
@@ -352,25 +436,39 @@ private fun WeatherTopBar(
 @Composable
 private fun WeatherContent(
     overview: WeatherOverview,
-    preferences: app.atmos.weather.data.model.UserPreferences,
-    parallax: app.atmos.weather.sensors.ParallaxOffset,
-    errorMessage: String?
+    preferences: UserPreferences,
+    parallax: ParallaxOffset,
+    errorMessage: String?,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onHaptic: () -> Unit
 ) {
+    var showUvSkinDialog by remember { mutableStateOf(false) }
+    var showDaySummaryDialog by remember { mutableStateOf(false) }
+    var showProviderInfoDialog by remember { mutableStateOf(false) }
+    val unitAwareSummary = remember(overview, preferences.tempUnit) {
+        formatDaySummary(overview, preferences.tempUnit)
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Offline / Cached Mode Banner
+        // Clickable Offline / Cached Mode Banner
         if (overview.isCached || errorMessage != null) {
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onRefresh() }
+                        .testTag("offline_cached_banner")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -380,18 +478,144 @@ private fun WeatherContent(
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(20.dp)
                         )
-                        Column {
-                            val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-                            val cachedTime = timeFormat.format(Date(overview.fetchedAtEpochMillis))
+                        Column(modifier = Modifier.weight(1f)) {
+                            val cachedTime = preferences.timeFormat.formatEpochMillis(overview.fetchedAtEpochMillis)
                             Text(
                                 text = "Offline Mode • Showing cached forecast",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Text(
-                                text = "Last updated at $cachedTime",
+                                text = "Updated at $cachedTime • Tap to retry live sync",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Retry",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1. Weather Alerts
+        if (overview.alerts.isNotEmpty()) {
+            item {
+                WeatherAlertBanner(
+                    alerts = overview.alerts,
+                    onHaptic = onHaptic
+                )
+            }
+        }
+
+        // 2. Weather Hero Centrepiece (all badges & lines interactive)
+        item {
+            WeatherHero(
+                current = overview.current,
+                todayForecast = overview.daily.firstOrNull(),
+                tempUnit = preferences.tempUnit,
+                speedUnit = preferences.speedUnit,
+                parallax = parallax,
+                animationsEnabled = preferences.animationsEnabled,
+                animationIntensity = preferences.animationIntensity,
+                reducedMotion = preferences.reducedMotion,
+                onHaptic = onHaptic
+            )
+        }
+
+        // 2b. Clickable Plain-English Weather Summary Line (Unit-aware)
+        if (unitAwareSummary.isNotBlank()) {
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable {
+                            onHaptic()
+                            showDaySummaryDialog = true
+                        }
+                        .testTag("day_summary_card"),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Day Summary",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = unitAwareSummary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2c. Clickable Sensitive Skin UV Ray Alert Banner
+        val uvThreshold = if (preferences.uvSensitivity == UvSensitivity.SENSITIVE) 2.0 else 3.0
+        if (overview.current.isDay && overview.current.uvIndex >= uvThreshold) {
+            item {
+                val uvVal = overview.current.uvIndex
+                val (uvCategory, burnTime, advice) = when {
+                    uvVal >= 8.0 -> Triple("Very High", "10-15 mins", "Seek shade, wear a wide-brim hat & SPF 50+ sunscreen.")
+                    uvVal >= 6.0 -> Triple("High", "15-20 mins", "SPF 30+ sunscreen, sunglasses & shade strongly advised.")
+                    else -> Triple("Moderate", "25-30 mins", "Sunscreen recommended for sensitive skin.")
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable {
+                            onHaptic()
+                            showUvSkinDialog = true
+                        }
+                        .testTag("uv_skin_alert_banner"),
+                    color = Color(0xFFFFF3E0),
+                    shape = MaterialTheme.shapes.medium,
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFFFF9800),
+                            shape = CircleShape,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.WbSunny,
+                                    contentDescription = "UV Alert",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "UV Advisory: $uvCategory (%.1f)".format(uvVal),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFFE65100)
+                            )
+                            Text(
+                                text = "Sensitive skin can burn in ~$burnTime. $advice",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFBF360C)
                             )
                         }
                     }
@@ -399,58 +623,48 @@ private fun WeatherContent(
             }
         }
 
-        // 1. Weather Alerts (Visible only when present)
-        if (overview.alerts.isNotEmpty()) {
-            item {
-                WeatherAlertBanner(alerts = overview.alerts)
-            }
-        }
-
-        // 2. Weather Hero Centrepiece
-        item {
-            WeatherHero(
-                current = overview.current,
-                todayForecast = overview.daily.firstOrNull(),
-                tempUnit = preferences.tempUnit,
-                parallax = parallax,
-                animationsEnabled = preferences.animationsEnabled,
-                animationIntensity = preferences.animationIntensity,
-                reducedMotion = preferences.reducedMotion
-            )
-        }
-
-        // 3. Hourly Forecast Cards
+        // 3. Hourly Forecast Cards + Clickable Detail Pill
         if (preferences.homeSections.showHourly) {
             item {
                 HourlyForecastSection(
                     hourly = overview.hourly,
-                    tempUnit = preferences.tempUnit
+                    tempUnit = preferences.tempUnit,
+                    timeFormat = preferences.timeFormat,
+                    precipUnit = preferences.precipUnit,
+                    iconStyle = preferences.iconStyle,
+                    onHaptic = onHaptic
                 )
             }
         }
 
-        // 4. Precipitation Cards
+        // 4. Precipitation Cards + Clickable Hourly Rain Bars
         if (preferences.homeSections.showPrecipitation) {
             item {
                 PrecipitationSection(
                     todayDaily = overview.daily.firstOrNull(),
                     upcomingHourly = overview.hourly,
-                    precipUnit = preferences.precipUnit
+                    precipUnit = preferences.precipUnit,
+                    timeFormat = preferences.timeFormat,
+                    onHaptic = onHaptic
                 )
             }
         }
 
-        // 5. Seven-Day Forecast Rows
+        // 5. Seven-Day Forecast Expandable & Clickable Rows
         if (preferences.homeSections.showDaily) {
             item {
                 DailyForecastSection(
                     daily = overview.daily,
-                    tempUnit = preferences.tempUnit
+                    tempUnit = preferences.tempUnit,
+                    timeFormat = preferences.timeFormat,
+                    precipUnit = preferences.precipUnit,
+                    iconStyle = preferences.iconStyle,
+                    onHaptic = onHaptic
                 )
             }
         }
 
-        // 6. Mixed-size Weather Detail Cards
+        // 6. Clickable Weather Detail Metric Cards
         if (preferences.homeSections.showDetails) {
             item {
                 DetailMetricCards(
@@ -458,48 +672,200 @@ private fun WeatherContent(
                     tempUnit = preferences.tempUnit,
                     speedUnit = preferences.speedUnit,
                     pressureUnit = preferences.pressureUnit,
-                    visibilityUnit = preferences.visibilityUnit
+                    visibilityUnit = preferences.visibilityUnit,
+                    onHaptic = onHaptic
                 )
             }
         }
 
-        // 7. Sunrise and Sunset Arc
+        // 7. Clickable Sunrise and Sunset Arc
         if (preferences.homeSections.showSunriseSunset) {
             item {
                 SunriseSunsetArc(
                     data = overview.sunriseSunset,
-                    parallax = parallax
+                    parallax = parallax,
+                    timeFormat = preferences.timeFormat,
+                    onHaptic = onHaptic
                 )
             }
         }
 
-        // 8. Air Quality Card
+        // 7b. Clickable Moon Phase & Astronomy Card
+        if (preferences.homeSections.showMoon && overview.moonData != null) {
+            item {
+                MoonCard(
+                    moonData = overview.moonData,
+                    parallax = parallax,
+                    timeFormat = preferences.timeFormat,
+                    onHaptic = onHaptic
+                )
+            }
+        }
+
+        // 8. Clickable Air Quality Card
         if (preferences.homeSections.showAirQuality && overview.airQuality != null) {
             item {
-                AirQualityCard(airQuality = overview.airQuality)
+                AirQualityCard(
+                    airQuality = overview.airQuality,
+                    onHaptic = onHaptic
+                )
             }
         }
 
-        // 9. Provider Attribution Footer
+        // 9. Clickable Provider Attribution Footer
         item {
-            Column(
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        onHaptic()
+                        showProviderInfoDialog = true
+                    }
+                    .padding(vertical = 12.dp)
+                    .testTag("provider_footer_card")
             ) {
-                Text(
-                    text = "Weather data provided by ${preferences.providerType.displayName}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Atmos • Weather, beautifully understood",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Weather data provided by ${preferences.providerType.displayName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Atmos • Tap to view data telemetry & provider options",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
             }
         }
+    }
+
+    if (showDaySummaryDialog) {
+        val today = overview.daily.firstOrNull()
+        AlertDialog(
+            onDismissRequest = { showDaySummaryDialog = false },
+            title = { Text("Today's Weather Outlook") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = unitAwareSummary,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (today != null) {
+                        Text(
+                            text = "• Temperature Range: ${preferences.tempUnit.formatWithUnit(today.tempMin)} to ${preferences.tempUnit.formatWithUnit(today.tempMax)}\n• Precipitation Chance: ${today.precipitationProbabilityMax}% (${preferences.precipUnit.format(today.precipitationSum)})\n• Peak UV Index: %.1f\n• Daylight: ${preferences.timeFormat.formatTimeString(today.sunrise)} — ${preferences.timeFormat.formatTimeString(today.sunset)}".format(today.uvIndexMax),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDaySummaryDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showProviderInfoDialog) {
+        val updatedText = preferences.timeFormat.formatEpochMillis(overview.fetchedAtEpochMillis)
+        AlertDialog(
+            onDismissRequest = { showProviderInfoDialog = false },
+            title = { Text("Forecast Source & Sync") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = preferences.providerType.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = preferences.providerType.defaultAttribution,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• Location: ${overview.location.displayName}\n• Coordinates: %.3f, %.3f\n• Last Synced: $updatedText\n• Mode: ${if (overview.isCached) "Cached Offline Fallback" else "Live Telemetry"}".format(
+                            overview.location.latitude,
+                            overview.location.longitude
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showProviderInfoDialog = false
+                        onOpenSettings()
+                    }
+                ) {
+                    Text("Provider Settings")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showProviderInfoDialog = false
+                        onRefresh()
+                    }
+                ) {
+                    Text("Refresh Now")
+                }
+            }
+        )
+    }
+
+    if (showUvSkinDialog) {
+        val uvVal = overview.current.uvIndex
+        AlertDialog(
+            onDismissRequest = { showUvSkinDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.WbSunny,
+                        contentDescription = "UV Protection",
+                        tint = Color(0xFFFF9800),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text("UV & Sun Protection Guide")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Current UV Index: %.1f".format(uvVal),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFE65100)
+                    )
+                    Text(
+                        text = "Even on cloudy days, up to 80% of UV rays penetrate cloud cover. Sensitive skin is especially vulnerable to UVA/UVB damage.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Protection Steps:\n• Broad-Spectrum Sunscreen: Apply SPF 30+ 15 mins before stepping outside.\n• Reapplication: Reapply every 2 hours, or after sweating/swimming.\n• Protective Clothing: Wear sunglasses with 100% UV400 protection and a wide-brim hat.\n• Peak Hours: Seek shade between 11:00 AM and 3:00 PM when solar elevation is highest.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showUvSkinDialog = false }) {
+                    Text("Understood")
+                }
+            }
+        )
     }
 }

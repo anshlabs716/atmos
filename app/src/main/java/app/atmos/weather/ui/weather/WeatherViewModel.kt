@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
 sealed interface WeatherUiState {
     data object Loading : WeatherUiState
     data class Success(val overview: WeatherOverview) : WeatherUiState
@@ -41,17 +46,47 @@ class WeatherViewModel(
     val selectedLocation: StateFlow<LocationItem> = _selectedLocation.asStateFlow()
 
     init {
+        // Reactively observe selected location changes across the whole app
         viewModelScope.launch {
-            val initial = repository.getSelectedLocation()
-            _selectedLocation.value = initial
-            loadWeather(initial, forceRefresh = false)
+            combine(
+                repository.savedLocationsFlow,
+                repository.selectedLocationIdFlow
+            ) { locations, selectedId ->
+                locations.find { it.id == selectedId } ?: locations.firstOrNull() ?: DefaultLocations.first()
+            }.distinctUntilChanged().collect { targetLocation ->
+                val prevId = _selectedLocation.value.id
+                _selectedLocation.value = targetLocation
+                if (prevId != targetLocation.id || _uiState.value !is WeatherUiState.Success) {
+                    loadWeather(targetLocation, forceRefresh = false)
+                }
+            }
+        }
+
+        // Reactively observe provider and API key changes
+        viewModelScope.launch {
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            repository.userPreferencesFlow
+                .map { it.providerType to it.customApiKey.trim() }
+                .distinctUntilChanged()
+                .debounce(400)
+                .let { flow ->
+                    var initialized = false
+                    flow.collect { (provider, key) ->
+                        if (!initialized) {
+                            initialized = true
+                            return@collect
+                        }
+                        if (provider.isFreeNoKey || key.length >= 8) {
+                            loadWeather(_selectedLocation.value, forceRefresh = true)
+                        }
+                    }
+                }
         }
     }
 
     fun selectLocation(location: LocationItem) {
-        if (_selectedLocation.value.id == location.id) return
-        _selectedLocation.value = location
         viewModelScope.launch {
+            _selectedLocation.value = location
             repository.setSelectedLocation(location.id)
             loadWeather(location, forceRefresh = false)
         }
@@ -76,7 +111,9 @@ class WeatherViewModel(
     fun refresh() {
         viewModelScope.launch {
             _isRefreshing.value = true
-            loadWeather(_selectedLocation.value, forceRefresh = true)
+            val currentLoc = repository.getSelectedLocation()
+            _selectedLocation.value = currentLoc
+            loadWeather(currentLoc, forceRefresh = true)
             _isRefreshing.value = false
         }
     }

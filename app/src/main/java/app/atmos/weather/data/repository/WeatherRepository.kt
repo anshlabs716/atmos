@@ -32,7 +32,11 @@ class WeatherRepository(
 
     suspend fun addLocation(location: LocationItem) {
         val current = savedLocationsFlow.first().toMutableList()
-        if (current.none { it.id == location.id || (it.name == location.name && it.country == location.country) }) {
+        if (location.isCurrentLocation) {
+            current.removeAll { it.isCurrentLocation }
+            current.add(0, location)
+            preferencesManager.saveLocations(current)
+        } else if (current.none { it.id == location.id || (it.name == location.name && it.country == location.country) }) {
             current.add(location)
             preferencesManager.saveLocations(current)
         }
@@ -65,7 +69,9 @@ class WeatherRepository(
     }
 
     suspend fun fetchWeather(location: LocationItem, forceRefresh: Boolean = false): Result<WeatherOverview> {
-        val cached = weatherCache.getWeather(location.id)
+        val prefs = userPreferencesFlow.first()
+        val cacheKey = "${location.id}_${prefs.providerType.name}"
+        val cached = weatherCache.getWeather(cacheKey)
         if (!forceRefresh && cached != null) {
             val cacheAge = System.currentTimeMillis() - cached.fetchedAtEpochMillis
             // Cache valid for 20 minutes if not forced
@@ -74,13 +80,12 @@ class WeatherRepository(
             }
         }
 
-        val prefs = userPreferencesFlow.first()
         val provider = providerRegistry.getProvider(prefs.providerType)
-        val networkResult = provider.getFullWeather(location)
+        val networkResult = provider.getFullWeather(location, prefs.customApiKey)
 
         return if (networkResult.isSuccess) {
             val fresh = networkResult.getOrThrow().copy(isCached = false)
-            weatherCache.saveWeather(fresh)
+            weatherCache.saveWeather(fresh, cacheKeyOverride = cacheKey)
             Result.success(fresh)
         } else {
             if (cached != null) {
@@ -95,7 +100,7 @@ class WeatherRepository(
     suspend fun searchCities(query: String): Result<List<LocationItem>> {
         val prefs = userPreferencesFlow.first()
         val provider = providerRegistry.getProvider(prefs.providerType)
-        return provider.searchLocations(query)
+        return provider.searchLocations(query, prefs.customApiKey)
     }
 
     suspend fun testProviderConnection(type: WeatherProviderType, apiKey: String): Result<String> {

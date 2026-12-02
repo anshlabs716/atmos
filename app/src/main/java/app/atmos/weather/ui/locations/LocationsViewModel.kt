@@ -117,20 +117,32 @@ class LocationsViewModel(
                     return@launch
                 }
 
-                val lastKnown: Location? = withContext(Dispatchers.IO) {
-                    locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                        ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                        ?: locationManager.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+                val fix: Location? = withContext(Dispatchers.IO) {
+                    val lastKnown = listOf(
+                        LocationManager.GPS_PROVIDER,
+                        LocationManager.NETWORK_PROVIDER,
+                        LocationManager.PASSIVE_PROVIDER
+                    ).mapNotNull { provider ->
+                        runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
+                    }.maxByOrNull { it.time }
+
+                    val isFresh = lastKnown != null && (System.currentTimeMillis() - lastKnown.time) < 5 * 60 * 1000L
+                    if (isFresh) {
+                        lastKnown
+                    } else {
+                        requestActiveFix(locationManager, context) ?: lastKnown
+                    }
                 }
 
-                if (lastKnown != null) {
+                if (fix != null) {
                     val resolvedLocation = app.atmos.weather.data.location.LocationHelper.reverseGeocode(
                         context = context,
-                        latitude = lastKnown.latitude,
-                        longitude = lastKnown.longitude
+                        latitude = fix.latitude,
+                        longitude = fix.longitude
                     )
                     repository.addLocation(resolvedLocation)
                     repository.setSelectedLocation(resolvedLocation.id)
+                    repository.updatePreferences { it.copy(useGpsLocation = true) }
                     onSuccess()
                 } else {
                     onError("Could not acquire GPS fix. Please ensure Location is enabled in device settings.")
@@ -141,6 +153,48 @@ class LocationsViewModel(
                 _isLocating.value = false
             }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun requestActiveFix(locationManager: LocationManager, context: Context): Location? {
+        val candidateProviders = buildList {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)
+            ) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                add(LocationManager.GPS_PROVIDER)
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                add(LocationManager.NETWORK_PROVIDER)
+            }
+        }
+
+        for (provider in candidateProviders) {
+            val result = kotlinx.coroutines.withTimeoutOrNull(4500L) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Location?> { cont ->
+                    val cancelSignal = androidx.core.os.CancellationSignal()
+                    cont.invokeOnCancellation { cancelSignal.cancel() }
+                    try {
+                        androidx.core.location.LocationManagerCompat.getCurrentLocation(
+                            locationManager,
+                            provider,
+                            cancelSignal,
+                            androidx.core.content.ContextCompat.getMainExecutor(context)
+                        ) { loc ->
+                            if (cont.isActive) {
+                                cont.resumeWith(Result.success(loc))
+                            }
+                        }
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resumeWith(Result.success(null))
+                    }
+                }
+            }
+            if (result != null) return result
+        }
+        return null
     }
 
     class Factory(private val repository: WeatherRepository) : ViewModelProvider.Factory {

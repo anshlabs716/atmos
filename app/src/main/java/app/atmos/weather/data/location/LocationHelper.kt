@@ -12,6 +12,7 @@ import io.ktor.client.request.parameter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import io.ktor.serialization.kotlinx.json.json
 import java.util.Locale
 
 @Serializable
@@ -40,11 +41,13 @@ object LocationHelper {
             try {
                 val geocoder = Geocoder(context, Locale.getDefault())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val latch = java.util.concurrent.CountDownLatch(1)
                     var addressList: List<Address>? = null
                     geocoder.getFromLocation(latitude, longitude, 1) { addresses ->
                         addressList = addresses
+                        latch.countDown()
                     }
-                    // Wait briefly if needed or use synchronous fallback
+                    latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
                     val addr = addressList?.firstOrNull()
                     if (addr != null) {
                         resolvedName = addr.locality ?: addr.subLocality ?: addr.subAdminArea ?: addr.adminArea
@@ -69,9 +72,21 @@ object LocationHelper {
         }
 
         // 2. If Android Geocoder didn't return a name, use BigDataCloud free client-side reverse geocode
-        if (resolvedName.isNullOrBlank() && httpClient != null) {
+        if (resolvedName.isNullOrBlank()) {
             try {
-                val bdc: BigDataCloudReverseResponse = httpClient.get("https://api.bigdatacloud.net/data/reverse-geocode-client") {
+                val client = httpClient ?: io.ktor.client.HttpClient {
+                    install(io.ktor.client.plugins.contentnegotiation.ContentNegotiation) {
+                        json(kotlinx.serialization.json.Json {
+                            ignoreUnknownKeys = true
+                            isLenient = true
+                        })
+                    }
+                    install(io.ktor.client.plugins.HttpTimeout) {
+                        requestTimeoutMillis = 6000
+                        connectTimeoutMillis = 4000
+                    }
+                }
+                val bdc: BigDataCloudReverseResponse = client.get("https://api.bigdatacloud.net/data/reverse-geocode-client") {
                     parameter("latitude", latitude)
                     parameter("longitude", longitude)
                     parameter("localityLanguage", "en")

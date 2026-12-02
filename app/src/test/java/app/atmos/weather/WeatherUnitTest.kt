@@ -3,10 +3,14 @@ package app.atmos.weather
 import app.atmos.weather.data.model.AqiCategory
 import app.atmos.weather.data.model.PressureUnit
 import app.atmos.weather.data.model.TemperatureUnit
+import app.atmos.weather.data.model.TimeFormat
+import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.WeatherCondition
 import app.atmos.weather.data.model.WeatherConditionGroup
+import app.atmos.weather.data.model.WeatherProviderType
 import app.atmos.weather.data.model.WindSpeedUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,11 +81,36 @@ class WeatherUnitTest {
     }
 
     @Test
+    fun testTimeFormatConversion() {
+        assertEquals("14:30", TimeFormat.H24.formatTimeString("14:30"))
+        assertEquals("2:30 PM", TimeFormat.H12.formatTimeString("14:30"))
+        assertEquals("12 AM", TimeFormat.H12.formatTimeString("00:00"))
+        assertEquals("3 PM", TimeFormat.H12.formatTimeString("2026-11-01T15:00"))
+        assertEquals("Now", TimeFormat.H12.formatTimeString("Now"))
+        assertEquals("+20m", TimeFormat.H12.formatTimeString("+20m"))
+    }
+
+    @Test
+    fun testProviderKeyRequirements() {
+        assertTrue(WeatherProviderType.OPEN_METEO.isFreeNoKey)
+        assertTrue(WeatherProviderType.BOM_AUSTRALIA.isFreeNoKey)
+        assertFalse(WeatherProviderType.OPEN_WEATHER_MAP.isFreeNoKey)
+        assertFalse(WeatherProviderType.WEATHER_API.isFreeNoKey)
+    }
+
+    @Test
     fun testParallaxIntensityMultipliers() {
         assertEquals(0.0f, app.atmos.weather.data.model.ParallaxIntensity.OFF.multiplier, 0.001f)
         assertEquals(1.0f, app.atmos.weather.data.model.ParallaxIntensity.SUBTLE.multiplier, 0.001f)
-        assertEquals(2.2f, app.atmos.weather.data.model.ParallaxIntensity.BALANCED.multiplier, 0.001f)
+        assertEquals(2.5f, app.atmos.weather.data.model.ParallaxIntensity.BALANCED.multiplier, 0.001f)
         assertEquals(4.5f, app.atmos.weather.data.model.ParallaxIntensity.STRONG.multiplier, 0.001f)
+        assertEquals(7.0f, app.atmos.weather.data.model.ParallaxIntensity.MAXIMUM.multiplier, 0.001f)
+    }
+
+    @Test
+    fun testUvSensitivityThresholds() {
+        assertEquals(0.0, UvSensitivity.NORMAL.thresholdOffset, 0.001)
+        assertEquals(-1.5, UvSensitivity.SENSITIVE.thresholdOffset, 0.001)
     }
 
     @Test
@@ -92,6 +121,7 @@ class WeatherUnitTest {
         assertTrue(config.showDaily)
         assertTrue(config.showDetails)
         assertTrue(config.showSunriseSunset)
+        assertTrue(config.showMoon)
         assertTrue(config.showAirQuality)
     }
 
@@ -103,5 +133,72 @@ class WeatherUnitTest {
         assertEquals(AqiCategory.UNHEALTHY, AqiCategory.fromAqi(175))
         assertEquals(AqiCategory.VERY_UNHEALTHY, AqiCategory.fromAqi(250))
         assertEquals(AqiCategory.HAZARDOUS, AqiCategory.fromAqi(350))
+    }
+
+    @Test
+    fun testUnitAwareDaySummary() {
+        val loc = app.atmos.weather.data.model.LocationItem(
+            id = "test",
+            name = "Sydney",
+            country = "Australia",
+            latitude = -33.86,
+            longitude = 151.20,
+            timezone = "Australia/Sydney"
+        )
+        val cur = app.atmos.weather.data.model.CurrentWeather(
+            temperature = 20.0,
+            apparentTemperature = 20.0,
+            weatherCode = 0,
+            condition = WeatherCondition.CLEAR_SKY,
+            isDay = true,
+            humidity = 50,
+            windSpeed = 12.0,
+            windDirection = 180.0,
+            pressure = 1015.0,
+            uvIndex = 5.0,
+            visibility = 10.0,
+            dewPoint = 10.0,
+            timestamp = 0L
+        )
+        val daily = listOf(
+            app.atmos.weather.data.model.DailyForecast(
+                dateIso = "2026-12-02",
+                dayName = "Today",
+                weatherCode = 0,
+                condition = WeatherCondition.CLEAR_SKY,
+                tempMax = 25.0,
+                tempMin = 15.0,
+                precipitationProbabilityMax = 10,
+                precipitationSum = 0.0,
+                uvIndexMax = 6.0,
+                sunrise = "06:00",
+                sunset = "19:30"
+            )
+        )
+        val sun = app.atmos.weather.data.model.SunriseSunsetData(
+            sunriseTime = "06:00",
+            sunsetTime = "19:30",
+            sunriseEpoch = 0L,
+            sunsetEpoch = 100L,
+            sunProgress = 0.5f,
+            isDay = true,
+            daylightRemainingText = "5h remaining",
+            daylightDurationText = "13h 30m"
+        )
+        val overview = app.atmos.weather.data.model.WeatherOverview(
+            location = loc,
+            current = cur,
+            hourly = emptyList(),
+            daily = daily,
+            sunriseSunset = sun
+        )
+
+        val summaryC = app.atmos.weather.data.model.formatDaySummary(overview, TemperatureUnit.CELSIUS)
+        val summaryF = app.atmos.weather.data.model.formatDaySummary(overview, TemperatureUnit.FAHRENHEIT)
+
+        assertTrue(summaryC.contains("25°C"))
+        assertTrue(summaryC.contains("15°C"))
+        assertTrue(summaryF.contains("77°F"))
+        assertTrue(summaryF.contains("59°F"))
     }
 }

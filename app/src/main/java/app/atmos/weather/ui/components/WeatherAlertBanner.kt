@@ -1,5 +1,7 @@
 package app.atmos.weather.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,10 +43,12 @@ import app.atmos.weather.data.model.WeatherAlert
 @Composable
 fun WeatherAlertBanner(
     alerts: List<WeatherAlert>,
+    onHaptic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (alerts.isEmpty()) return
 
+    val context = LocalContext.current
     var selectedAlertForDetails by remember { mutableStateOf<WeatherAlert?>(null) }
 
     Column(
@@ -57,13 +61,16 @@ fun WeatherAlertBanner(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { selectedAlertForDetails = alert }
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable {
+                        onHaptic()
+                        selectedAlertForDetails = alert
+                    }
                     .testTag("weather_alert_banner_${alert.id}"),
                 colors = CardDefaults.cardColors(
                     containerColor = alertColor.copy(alpha = 0.16f)
                 ),
-                shape = RoundedCornerShape(24.dp)
+                shape = MaterialTheme.shapes.large
             ) {
                 Row(
                     modifier = Modifier
@@ -218,6 +225,25 @@ fun WeatherAlertBanner(
                     )
                 }
             },
+            dismissButton = if (alert.officialUrl.startsWith("http")) {
+                {
+                    TextButton(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(alert.officialUrl)))
+                            } catch (_: Exception) {}
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInNew,
+                            contentDescription = "Open source",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text("Source")
+                    }
+                }
+            } else null,
             confirmButton = {
                 TextButton(onClick = { selectedAlertForDetails = null }) {
                     Text("Close")

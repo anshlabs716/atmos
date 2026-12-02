@@ -13,9 +13,9 @@ interface WeatherProvider {
     val attributionUrl: String
     val requiresApiKey: Boolean
 
-    suspend fun getFullWeather(location: LocationItem): Result<WeatherOverview>
-    suspend fun searchLocations(query: String): Result<List<LocationItem>>
-    suspend fun getAirQuality(latitude: Double, longitude: Double): Result<AirQualityData>
-    suspend fun getWeatherAlerts(latitude: Double, longitude: Double): Result<List<WeatherAlert>>
+    suspend fun getFullWeather(location: LocationItem, apiKey: String = ""): Result<WeatherOverview>
+    suspend fun searchLocations(query: String, apiKey: String = ""): Result<List<LocationItem>>
+    suspend fun getAirQuality(latitude: Double, longitude: Double, apiKey: String = ""): Result<AirQualityData>
+    suspend fun getWeatherAlerts(latitude: Double, longitude: Double, apiKey: String = ""): Result<List<WeatherAlert>>
     suspend fun testConnection(apiKey: String = ""): Result<String>
 }

@@ -1,5 +1,6 @@
 package app.atmos.weather.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,8 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.ui.locations.LocationsScreen
 import app.atmos.weather.ui.locations.LocationsViewModel
 import app.atmos.weather.ui.radar.RadarScreen
@@ -37,6 +41,14 @@ fun AppNavigation(
     modifier: Modifier = Modifier
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(NavigationDestination.WEATHER) }
+    val preferences by settingsViewModel.userPreferences.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+
+    if (currentDestination != NavigationDestination.WEATHER) {
+        BackHandler {
+            currentDestination = NavigationDestination.WEATHER
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -50,7 +62,12 @@ fun AppNavigation(
                     val isSelected = currentDestination == destination
                     NavigationBarItem(
                         selected = isSelected,
-                        onClick = { currentDestination = destination },
+                        onClick = {
+                            if (preferences.hapticFeedbackEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            currentDestination = destination
+                        },
                         icon = {
                             Icon(
                                 imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
@@ -84,7 +101,8 @@ fun AppNavigation(
                     NavigationDestination.WEATHER -> {
                         WeatherScreen(
                             viewModel = weatherViewModel,
-                            onNavigateToLocations = { currentDestination = NavigationDestination.LOCATIONS }
+                            onNavigateToLocations = { currentDestination = NavigationDestination.LOCATIONS },
+                            onNavigateToSettings = { currentDestination = NavigationDestination.SETTINGS }
                         )
                     }
                     NavigationDestination.RADAR -> {

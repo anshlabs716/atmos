@@ -61,12 +61,15 @@ fun DetailMetricCards(
     speedUnit: WindSpeedUnit,
     pressureUnit: PressureUnit,
     visibilityUnit: VisibilityUnit,
+    onHaptic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showPressureDialog by remember { mutableStateOf(false) }
     var showUvDialog by remember { mutableStateOf(false) }
     var showWindDialog by remember { mutableStateOf(false) }
     var showHumidityDialog by remember { mutableStateOf(false) }
+    var showFeelsLikeDialog by remember { mutableStateOf(false) }
+    var showVisibilityDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -89,14 +92,14 @@ fun DetailMetricCards(
                 speedKmh = current.windSpeed,
                 direction = current.windDirection,
                 speedUnit = speedUnit,
-                onClick = { showWindDialog = true },
+                onClick = { onHaptic(); showWindDialog = true },
                 modifier = Modifier.weight(1f)
             )
 
             // UV Index Card
             UvIndexFeatureCard(
                 uvIndex = current.uvIndex,
-                onClick = { showUvDialog = true },
+                onClick = { onHaptic(); showUvDialog = true },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -111,7 +114,7 @@ fun DetailMetricCards(
                 value = tempUnit.format(current.apparentTemperature),
                 subtitle = if (current.apparentTemperature > current.temperature) "Humid & warmer" else "Wind & cooler",
                 icon = Icons.Outlined.DeviceThermostat,
-                onClick = {},
+                onClick = { onHaptic(); showFeelsLikeDialog = true },
                 modifier = Modifier.weight(1f)
             )
 
@@ -120,7 +123,7 @@ fun DetailMetricCards(
                 value = "${current.humidity}%",
                 subtitle = "Dew point is ${tempUnit.format(current.dewPoint)}",
                 icon = Icons.Outlined.Opacity,
-                onClick = { showHumidityDialog = true },
+                onClick = { onHaptic(); showHumidityDialog = true },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -130,22 +133,28 @@ fun DetailMetricCards(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val pressureComparison = if (current.pressure >= 1013.25) "Above standard" else "Below standard"
+            val pressureMeaning = when {
+                current.pressure > 1018.0 -> "High • Clear fair skies"
+                current.pressure < 1008.0 -> "Low • Rain / front likely"
+                current.pressureTrend == PressureTrend.RISING -> "Rising • Clearing up"
+                current.pressureTrend == PressureTrend.FALLING -> "Falling • Clouds & rain"
+                else -> "Normal • Stable weather"
+            }
             CompactMetricCard(
                 title = "Air Pressure",
                 value = pressureUnit.format(current.pressure),
-                subtitle = "${current.pressureTrend.label} • $pressureComparison",
+                subtitle = pressureMeaning,
                 icon = Icons.Outlined.Compress,
-                onClick = { showPressureDialog = true },
+                onClick = { onHaptic(); showPressureDialog = true },
                 modifier = Modifier.weight(1f)
             )
 
             CompactMetricCard(
                 title = "Visibility",
                 value = visibilityUnit.format(current.visibility),
-                subtitle = if (current.visibility >= 10.0) "Clear view (>10 km)" else "Moderate haze",
+                subtitle = if (current.visibility >= 10.0) "Clear horizon" else "Moderate haze",
                 icon = Icons.Outlined.Visibility,
-                onClick = {},
+                onClick = { onHaptic(); showVisibilityDialog = true },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -164,20 +173,14 @@ fun DetailMetricCards(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Air pressure measures the force of the atmosphere pressing down on Earth. Standard sea-level pressure is 1013.25 hPa.",
+                        text = "Think of air pressure as the weight of the atmosphere above you:",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "• Rising pressure: Generally associated with clearing skies and settling weather.\n• Falling pressure: Often accompanies incoming weather fronts, wind, and rain.\n• Steady pressure: Indicates stable current atmospheric conditions.",
+                        text = "• High Pressure (>1015 hPa): Heavier air sinks and disperses clouds, usually bringing calm, bright skies.\n\n• Low Pressure (<1010 hPa): Air rises and condenses, frequently bringing rain, wind, or storms.\n\n• Rising trend: Weather is clearing up and settling.\n\n• Falling trend: Rain, clouds, or gusty winds are approaching.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Pressure changes alone do not guarantee sunshine or rain, but observing trends helps anticipate shifts in weather.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
                     )
                 }
             },
@@ -272,6 +275,70 @@ fun DetailMetricCards(
             }
         )
     }
+
+    // Feels Like Dialog
+    if (showFeelsLikeDialog) {
+        AlertDialog(
+            onDismissRequest = { showFeelsLikeDialog = false },
+            title = { Text("Feels Like (Apparent Temperature)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Actual: ${tempUnit.format(current.temperature)} • Feels Like: ${tempUnit.format(current.apparentTemperature)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Apparent temperature quantifies how hot or cold the weather really feels to human skin, accounting for:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "• Relative Humidity: High humidity impedes sweat evaporation, making warm days feel hotter and stickier.\n• Wind Chill: Breezes strip heat from exposed skin, making cold days feel sharper and biting.\n• Solar Radiation: Direct sun can increase perceived heat by up to 5-8°C.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFeelsLikeDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    // Visibility Dialog
+    if (showVisibilityDialog) {
+        AlertDialog(
+            onDismissRequest = { showVisibilityDialog = false },
+            title = { Text("Optical Visibility") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Horizontal Range: ${visibilityUnit.format(current.visibility)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Visibility indicates the greatest distance at which a prominent dark object can be seen and recognized against the horizon:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "• >10 km: Excellent, crystal clear conditions.\n• 4-10 km: Good to moderate, light haze or distant mist.\n• 1-4 km: Poor, noticeable fog, mist, or rain squalls.\n• <1 km: Dense fog advisory, hazardous road driving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVisibilityDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -286,13 +353,13 @@ private fun WindFeatureCard(
 
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable { onClick() }
             .testTag("wind_feature_card"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         ),
-        shape = RoundedCornerShape(28.dp)
+        shape = MaterialTheme.shapes.large
     ) {
         Column(
             modifier = Modifier
@@ -380,13 +447,13 @@ private fun UvIndexFeatureCard(
 
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
+            .clip(MaterialTheme.shapes.large)
             .clickable { onClick() }
             .testTag("uv_feature_card"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         ),
-        shape = RoundedCornerShape(28.dp)
+        shape = MaterialTheme.shapes.large
     ) {
         Column(
             modifier = Modifier
@@ -457,13 +524,13 @@ private fun CompactMetricCard(
 ) {
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
+            .clip(MaterialTheme.shapes.medium)
             .clickable { onClick() }
             .testTag("metric_card_$title"),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         ),
-        shape = RoundedCornerShape(24.dp)
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(
             modifier = Modifier
