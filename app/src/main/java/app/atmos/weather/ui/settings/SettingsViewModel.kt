@@ -5,12 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.atmos.weather.data.model.AnimationIntensity
+import app.atmos.weather.data.model.AqiScale
 import app.atmos.weather.data.model.BackgroundRefreshInterval
 import app.atmos.weather.data.model.CardCornerRadius
+import app.atmos.weather.data.model.DefaultBasemapPref
+import app.atmos.weather.data.model.DefaultRadarLayerPref
 import app.atmos.weather.data.model.HomeScreenSectionConfig
 import app.atmos.weather.data.model.ParallaxIntensity
 import app.atmos.weather.data.model.PrecipitationUnit
 import app.atmos.weather.data.model.PressureUnit
+import app.atmos.weather.data.model.RadarPlaybackSpeed
 import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.ThemeMode
 import app.atmos.weather.data.model.ThemePalette
@@ -43,6 +47,35 @@ class SettingsViewModel(
     private val _isTestingConnection = MutableStateFlow(false)
     val isTestingConnection: StateFlow<Boolean> = _isTestingConnection.asStateFlow()
 
+    private val _cacheStats = MutableStateFlow(0 to 0L)
+    val cacheStats: StateFlow<Pair<Int, Long>> = _cacheStats.asStateFlow()
+
+    init {
+        refreshCacheStats()
+    }
+
+    fun refreshCacheStats() {
+        viewModelScope.launch {
+            _cacheStats.value = repository.getCacheStats()
+        }
+    }
+
+    fun clearCache(onCleared: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val removed = repository.clearWeatherCache()
+            _cacheStats.value = repository.getCacheStats()
+            onCleared(removed)
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { repository.updatePreferences { it.copy(onboardingCompleted = true) } }
+    }
+
+    fun resetOnboarding() {
+        viewModelScope.launch { repository.updatePreferences { it.copy(onboardingCompleted = false) } }
+    }
+
     fun setTempUnit(unit: TemperatureUnit) {
         viewModelScope.launch { repository.updatePreferences { it.copy(tempUnit = unit) } }
     }
@@ -65,6 +98,10 @@ class SettingsViewModel(
 
     fun setTimeFormat(format: TimeFormat) {
         viewModelScope.launch { repository.updatePreferences { it.copy(timeFormat = format) } }
+    }
+
+    fun setAqiScale(scale: AqiScale) {
+        viewModelScope.launch { repository.updatePreferences { it.copy(aqiScale = scale) } }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -111,6 +148,22 @@ class SettingsViewModel(
         }
     }
 
+    fun setRadarPlaybackSpeed(speed: RadarPlaybackSpeed) {
+        viewModelScope.launch { repository.updatePreferences { it.copy(radarPlaybackSpeed = speed) } }
+    }
+
+    fun setDefaultRadarLayer(layer: DefaultRadarLayerPref) {
+        viewModelScope.launch { repository.updatePreferences { it.copy(defaultRadarLayer = layer) } }
+    }
+
+    fun setDefaultBasemap(basemap: DefaultBasemapPref) {
+        viewModelScope.launch { repository.updatePreferences { it.copy(defaultBasemap = basemap) } }
+    }
+
+    fun toggleUseGpsOnStartup(enabled: Boolean) {
+        viewModelScope.launch { repository.updatePreferences { it.copy(useGpsLocation = enabled) } }
+    }
+
     fun setProvider(provider: WeatherProviderType) {
         viewModelScope.launch {
             repository.updatePreferences { it.copy(providerType = provider) }
@@ -155,6 +208,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setRainAlertThreshold(percent: Int) {
+        viewModelScope.launch {
+            repository.updatePreferences { it.copy(rainAlertThresholdPercent = percent.coerceIn(10, 95)) }
+        }
+    }
+
     fun toggleDailySummary(enabled: Boolean) {
         viewModelScope.launch {
             repository.updatePreferences { it.copy(dailySummaryNotification = enabled) }
@@ -170,6 +229,15 @@ class SettingsViewModel(
     fun setUvSensitivity(sensitivity: UvSensitivity) {
         viewModelScope.launch {
             repository.updatePreferences { it.copy(uvSensitivity = sensitivity) }
+        }
+    }
+
+    fun resetAllDefaults(context: Context) {
+        viewModelScope.launch {
+            repository.updatePreferences {
+                UserPreferences(onboardingCompleted = it.onboardingCompleted)
+            }
+            WeatherSyncWorker.schedule(context, UserPreferences().refreshInterval)
         }
     }
 

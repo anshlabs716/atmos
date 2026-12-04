@@ -66,6 +66,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.data.model.LocationItem
+import app.atmos.weather.data.model.TemperatureUnit
+import app.atmos.weather.data.model.WeatherIconStyle
+import app.atmos.weather.data.model.WeatherOverview
+import app.atmos.weather.ui.components.getWeatherIcon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +82,8 @@ fun LocationsScreen(
     val haptic = LocalHapticFeedback.current
     val savedLocations by viewModel.savedLocations.collectAsStateWithLifecycle()
     val selectedLocationId by viewModel.selectedLocationId.collectAsStateWithLifecycle()
+    val cityPreviews by viewModel.cityPreviews.collectAsStateWithLifecycle()
+    val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val isSearching by viewModel.isSearching.collectAsStateWithLifecycle()
@@ -315,8 +321,12 @@ fun LocationsScreen(
         ) {
             itemsIndexed(savedLocations, key = { _, it -> it.id }) { index, loc ->
                 val isSelected = loc.id == selectedLocationId
+                val preview = cityPreviews[loc.id]
                 SavedLocationCard(
                     location = loc,
+                    preview = preview,
+                    tempUnit = preferences.tempUnit,
+                    iconStyle = preferences.iconStyle,
                     isSelected = isSelected,
                     canDelete = savedLocations.size > 1,
                     canMoveUp = index > 0,
@@ -399,6 +409,9 @@ fun LocationsScreen(
 @Composable
 private fun SavedLocationCard(
     location: LocationItem,
+    preview: WeatherOverview?,
+    tempUnit: TemperatureUnit,
+    iconStyle: WeatherIconStyle,
     isSelected: Boolean,
     canDelete: Boolean,
     canMoveUp: Boolean,
@@ -419,51 +432,103 @@ private fun SavedLocationCard(
         ),
         shape = MaterialTheme.shapes.large
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isSelected) Icons.Default.Check else if (location.isCurrentLocation) Icons.Default.MyLocation else Icons.Default.LocationOn,
-                        contentDescription = if (isSelected) "Active location" else "Location",
-                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) Icons.Default.Check else if (location.isCurrentLocation) Icons.Default.MyLocation else Icons.Default.LocationOn,
+                            contentDescription = if (isSelected) "Active location" else "Location",
+                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = location.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = location.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
-                Column {
-                    Text(
-                        text = location.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = location.displayName,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                // Live Temperature + Weather Icon Preview
+                if (preview != null) {
+                    val today = preview.daily.firstOrNull()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = getWeatherIcon(
+                                preview.current.condition.group,
+                                preview.current.isDay,
+                                iconStyle
+                            ),
+                            contentDescription = preview.current.condition.title,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = tempUnit.format(preview.current.temperature),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (today != null) {
+                                Text(
+                                    text = "H:${tempUnit.format(today.tempMax)} L:${tempUnit.format(today.tempMin)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            // Accessible 48dp Reorder and Delete Controls
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Secondary Row: Condition label + Accessible 48dp Reorder and Delete Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = preview?.current?.condition?.title ?: if (location.isCurrentLocation) "GPS Location" else "Saved City",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 if (canMoveUp) {
                     IconButton(
                         onClick = onMoveUp,
@@ -508,6 +573,7 @@ private fun SavedLocationCard(
                         )
                     }
                 }
+            }
             }
         }
     }

@@ -1,5 +1,6 @@
 package app.atmos.weather.ui.weather
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -67,6 +70,7 @@ import app.atmos.weather.ui.components.DetailMetricCards
 import app.atmos.weather.ui.components.HourlyForecastSection
 import app.atmos.weather.ui.components.MoonCard
 import app.atmos.weather.ui.components.PrecipitationSection
+import app.atmos.weather.ui.components.SmartInsightsCard
 import app.atmos.weather.ui.components.SunriseSunsetArc
 import app.atmos.weather.ui.components.WeatherAlertBanner
 import app.atmos.weather.ui.components.WeatherHero
@@ -90,6 +94,7 @@ fun WeatherScreen(
         reducedMotion = preferences.reducedMotion
     )
 
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val onHaptic: () -> Unit = {
         if (preferences.hapticFeedbackEnabled) {
@@ -139,7 +144,13 @@ fun WeatherScreen(
                 else -> null
             }
 
-            // Top App Bar with City Selector Dropdown, Clickable Pager Dots & Refresh
+            val shareableOverview = when (val s = uiState) {
+                is WeatherUiState.Success -> s.overview
+                is WeatherUiState.Error -> s.cachedFallback
+                else -> null
+            }
+
+            // Top App Bar with City Selector Dropdown, Clickable Pager Dots, Share & Refresh
             WeatherTopBar(
                 selectedLocation = selectedLocation,
                 savedLocations = savedLocations,
@@ -155,6 +166,24 @@ fun WeatherScreen(
                 onManageLocations = {
                     onHaptic()
                     onNavigateToLocations()
+                },
+                onShare = shareableOverview?.let { ov ->
+                    {
+                        onHaptic()
+                        val today = ov.daily.firstOrNull()
+                        val tempNow = preferences.tempUnit.formatWithUnit(ov.current.temperature)
+                        val hiLo = if (today != null) {
+                            " (High ${preferences.tempUnit.format(today.tempMax)} / Low ${preferences.tempUnit.format(today.tempMin)})"
+                        } else ""
+                        val summary = formatDaySummary(ov, preferences.tempUnit)
+                        val shareText = "${ov.location.displayName}: $tempNow • ${ov.current.condition.title}$hiLo\nWind ${preferences.speedUnit.format(ov.current.windSpeed)} • Humidity ${ov.current.humidity}%\n$summary\n— Shared via Atmos Weather"
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Atmos Weather for ${ov.location.name}")
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share Weather"))
+                    }
                 },
                 onRefresh = {
                     onHaptic()
@@ -281,6 +310,7 @@ private fun WeatherTopBar(
     onSelectLocation: (LocationItem) -> Unit,
     onCycleNextLocation: () -> Unit,
     onManageLocations: () -> Unit,
+    onShare: (() -> Unit)? = null,
     onRefresh: () -> Unit,
     isRefreshing: Boolean
 ) {
@@ -415,6 +445,19 @@ private fun WeatherTopBar(
                             )
                         }
                     }
+                }
+            }
+
+            if (onShare != null) {
+                IconButton(
+                    onClick = onShare,
+                    modifier = Modifier.testTag("share_weather_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share forecast",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -702,11 +745,24 @@ private fun WeatherContent(
             }
         }
 
+        // 7c. Daily Planning & Lifestyle Insights
+        if (preferences.homeSections.showSmartInsights) {
+            item {
+                SmartInsightsCard(
+                    overview = overview,
+                    tempUnit = preferences.tempUnit,
+                    timeFormat = preferences.timeFormat,
+                    onHaptic = onHaptic
+                )
+            }
+        }
+
         // 8. Clickable Air Quality Card
         if (preferences.homeSections.showAirQuality && overview.airQuality != null) {
             item {
                 AirQualityCard(
                     airQuality = overview.airQuality,
+                    aqiScale = preferences.aqiScale,
                     onHaptic = onHaptic
                 )
             }

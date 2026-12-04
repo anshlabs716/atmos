@@ -3,15 +3,17 @@ package app.atmos.weather.ui.locations
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
-import android.location.LocationManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.atmos.weather.data.model.DefaultLocations
 import app.atmos.weather.data.model.LocationItem
+import app.atmos.weather.data.model.UserPreferences
+import app.atmos.weather.data.model.WeatherOverview
 import app.atmos.weather.data.repository.WeatherRepository
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,7 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.supervisorScope
 
 class LocationsViewModel(
     private val repository: WeatherRepository
@@ -30,6 +32,12 @@ class LocationsViewModel(
 
     val selectedLocationId: StateFlow<String> = repository.selectedLocationIdFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DefaultLocations.first().id)
+
+    val userPreferences: StateFlow<UserPreferences> = repository.userPreferencesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+
+    private val _cityPreviews = MutableStateFlow<Map<String, WeatherOverview>>(emptyMap())
+    val cityPreviews: StateFlow<Map<String, WeatherOverview>> = _cityPreviews.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -44,6 +52,51 @@ class LocationsViewModel(
     val isLocating: StateFlow<Boolean> = _isLocating.asStateFlow()
 
     private var searchJob: Job? = null
+    private var previewJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.savedLocationsFlow.collect { locations ->
+                refreshCityPreviews(locations)
+            }
+        }
+    }
+
+    private fun refreshCityPreviews(locations: List<LocationItem>) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
+            // Seed cached entries first for instant display
+            val initialMap = _cityPreviews.value.toMutableMap()
+            locations.forEach { loc ->
+                repository.getCachedWeatherOrNull(loc)?.let { cached ->
+                    initialMap[loc.id] = cached
+                }
+            }
+            _cityPreviews.value = initialMap
+
+            // Fetch any missing or stale city previews in parallel without blocking UI
+            supervisorScope {
+                val updated = locations.take(10).map { loc ->
+                    async {
+                        val existing = initialMap[loc.id]
+                        val isStale = existing == null ||
+                            (System.currentTimeMillis() - existing.fetchedAtEpochMillis) > 20 * 60 * 1000
+                        if (isStale) {
+                            repository.fetchWeather(loc, forceRefresh = false).getOrNull()?.let { fresh ->
+                                loc.id to fresh
+                            }
+                        } else {
+                            loc.id to existing
+                        }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+
+                if (updated.isNotEmpty()) {
+                    _cityPreviews.value = _cityPreviews.value + updated
+                }
+            }
+        }
+    }
 
     fun onQueryChange(query: String) {
         _searchQuery.value = query
@@ -110,29 +163,7 @@ class LocationsViewModel(
         viewModelScope.launch {
             _isLocating.value = true
             try {
-                val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-                if (locationManager == null) {
-                    onError("Location service unavailable on this device")
-                    _isLocating.value = false
-                    return@launch
-                }
-
-                val fix: Location? = withContext(Dispatchers.IO) {
-                    val lastKnown = listOf(
-                        LocationManager.GPS_PROVIDER,
-                        LocationManager.NETWORK_PROVIDER,
-                        LocationManager.PASSIVE_PROVIDER
-                    ).mapNotNull { provider ->
-                        runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
-                    }.maxByOrNull { it.time }
-
-                    val isFresh = lastKnown != null && (System.currentTimeMillis() - lastKnown.time) < 5 * 60 * 1000L
-                    if (isFresh) {
-                        lastKnown
-                    } else {
-                        requestActiveFix(locationManager, context) ?: lastKnown
-                    }
-                }
+                val fix: Location? = app.atmos.weather.data.location.LocationHelper.acquireBestDeviceLocation(context)
 
                 if (fix != null) {
                     val resolvedLocation = app.atmos.weather.data.location.LocationHelper.reverseGeocode(
@@ -153,48 +184,6 @@ class LocationsViewModel(
                 _isLocating.value = false
             }
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private suspend fun requestActiveFix(locationManager: LocationManager, context: Context): Location? {
-        val candidateProviders = buildList {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-                locationManager.allProviders.contains(LocationManager.FUSED_PROVIDER)
-            ) {
-                add(LocationManager.FUSED_PROVIDER)
-            }
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                add(LocationManager.GPS_PROVIDER)
-            }
-            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                add(LocationManager.NETWORK_PROVIDER)
-            }
-        }
-
-        for (provider in candidateProviders) {
-            val result = kotlinx.coroutines.withTimeoutOrNull(4500L) {
-                kotlinx.coroutines.suspendCancellableCoroutine<Location?> { cont ->
-                    val cancelSignal = androidx.core.os.CancellationSignal()
-                    cont.invokeOnCancellation { cancelSignal.cancel() }
-                    try {
-                        androidx.core.location.LocationManagerCompat.getCurrentLocation(
-                            locationManager,
-                            provider,
-                            cancelSignal,
-                            androidx.core.content.ContextCompat.getMainExecutor(context)
-                        ) { loc ->
-                            if (cont.isActive) {
-                                cont.resumeWith(Result.success(loc))
-                            }
-                        }
-                    } catch (_: Exception) {
-                        if (cont.isActive) cont.resumeWith(Result.success(null))
-                    }
-                }
-            }
-            if (result != null) return result
-        }
-        return null
     }
 
     class Factory(private val repository: WeatherRepository) : ViewModelProvider.Factory {

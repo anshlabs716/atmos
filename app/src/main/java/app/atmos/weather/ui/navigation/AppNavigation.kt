@@ -107,7 +107,8 @@ fun AppNavigation(
                     }
                     NavigationDestination.RADAR -> {
                         RadarScreen(
-                            viewModel = radarViewModel
+                            viewModel = radarViewModel,
+                            onNavigateToWeather = { currentDestination = NavigationDestination.WEATHER }
                         )
                     }
                     NavigationDestination.LOCATIONS -> {

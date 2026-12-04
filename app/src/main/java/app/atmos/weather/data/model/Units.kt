@@ -225,6 +225,34 @@ enum class BackgroundRefreshInterval(val label: String, val intervalMinutes: Lon
 }
 
 @Serializable
+enum class AqiScale(val label: String) {
+    US_EPA("US EPA (0–500)"),
+    EUROPEAN_EAQI("European EAQI")
+}
+
+@Serializable
+enum class RadarPlaybackSpeed(val label: String, val delayMillis: Long) {
+    SLOW("Slow", 1350L),
+    NORMAL("Normal", 900L),
+    FAST("Fast", 500L)
+}
+
+@Serializable
+enum class DefaultRadarLayerPref(val label: String) {
+    PRECIPITATION("Radar"),
+    WIND("Wind"),
+    CLOUDS("Clouds"),
+    TEMPERATURE("Temp")
+}
+
+@Serializable
+enum class DefaultBasemapPref(val label: String) {
+    STREET("Street Map"),
+    DARK("Dark Vector"),
+    SATELLITE("Satellite")
+}
+
+@Serializable
 data class HomeScreenSectionConfig(
     val showHourly: Boolean = true,
     val showPrecipitation: Boolean = true,
@@ -232,7 +260,8 @@ data class HomeScreenSectionConfig(
     val showDetails: Boolean = true,
     val showSunriseSunset: Boolean = true,
     val showMoon: Boolean = true,
-    val showAirQuality: Boolean = true
+    val showAirQuality: Boolean = true,
+    val showSmartInsights: Boolean = true
 )
 
 @Serializable
@@ -261,5 +290,11 @@ data class UserPreferences(
     val rainNotifications: Boolean = true,
     val dailySummaryNotification: Boolean = false,
     val hapticFeedbackEnabled: Boolean = true,
-    val uvSensitivity: UvSensitivity = UvSensitivity.NORMAL
+    val uvSensitivity: UvSensitivity = UvSensitivity.NORMAL,
+    val onboardingCompleted: Boolean = false,
+    val aqiScale: AqiScale = AqiScale.US_EPA,
+    val rainAlertThresholdPercent: Int = 50,
+    val radarPlaybackSpeed: RadarPlaybackSpeed = RadarPlaybackSpeed.NORMAL,
+    val defaultRadarLayer: DefaultRadarLayerPref = DefaultRadarLayerPref.PRECIPITATION,
+    val defaultBasemap: DefaultBasemapPref = DefaultBasemapPref.STREET
 )

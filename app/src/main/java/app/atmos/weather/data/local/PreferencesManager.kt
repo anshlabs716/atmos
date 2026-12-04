@@ -5,22 +5,28 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.atmos.weather.data.model.AnimationIntensity
+import app.atmos.weather.data.model.AqiScale
 import app.atmos.weather.data.model.BackgroundRefreshInterval
 import app.atmos.weather.data.model.CardCornerRadius
+import app.atmos.weather.data.model.DefaultBasemapPref
 import app.atmos.weather.data.model.DefaultLocations
+import app.atmos.weather.data.model.DefaultRadarLayerPref
 import app.atmos.weather.data.model.HomeScreenSectionConfig
 import app.atmos.weather.data.model.LocationItem
 import app.atmos.weather.data.model.ParallaxIntensity
 import app.atmos.weather.data.model.PrecipitationUnit
 import app.atmos.weather.data.model.PressureUnit
+import app.atmos.weather.data.model.RadarPlaybackSpeed
 import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.ThemeMode
 import app.atmos.weather.data.model.ThemePalette
 import app.atmos.weather.data.model.TimeFormat
 import app.atmos.weather.data.model.UserPreferences
+import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.VisibilityUnit
 import app.atmos.weather.data.model.WeatherIconStyle
 import app.atmos.weather.data.model.WeatherProviderType
@@ -62,16 +68,22 @@ class PreferencesManager(private val context: Context) {
         val KEY_DAILY_SUMMARY_NOTIFICATION = booleanPreferencesKey("daily_summary_notification")
         val KEY_HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val KEY_UV_SENSITIVITY = stringPreferencesKey("uv_sensitivity")
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val KEY_AQI_SCALE = stringPreferencesKey("aqi_scale")
+        val KEY_RAIN_ALERT_THRESHOLD = intPreferencesKey("rain_alert_threshold")
+        val KEY_RADAR_SPEED = stringPreferencesKey("radar_playback_speed")
+        val KEY_DEFAULT_RADAR_LAYER = stringPreferencesKey("default_radar_layer")
+        val KEY_DEFAULT_BASEMAP = stringPreferencesKey("default_basemap")
         val KEY_SAVED_LOCATIONS = stringPreferencesKey("saved_locations_json")
         val KEY_SELECTED_LOCATION_ID = stringPreferencesKey("selected_location_id")
     }
 
-    val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+    private fun readPreferences(prefs: Preferences): UserPreferences {
         val homeSections = prefs[KEY_HOME_SECTIONS]?.let { raw ->
             runCatching { json.decodeFromString<HomeScreenSectionConfig>(raw) }.getOrNull()
         } ?: HomeScreenSectionConfig()
 
-        UserPreferences(
+        return UserPreferences(
             tempUnit = runCatching {
                 TemperatureUnit.valueOf(prefs[KEY_TEMP_UNIT] ?: TemperatureUnit.CELSIUS.name)
             }.getOrDefault(TemperatureUnit.CELSIUS),
@@ -125,10 +137,26 @@ class PreferencesManager(private val context: Context) {
             dailySummaryNotification = prefs[KEY_DAILY_SUMMARY_NOTIFICATION] ?: false,
             hapticFeedbackEnabled = prefs[KEY_HAPTIC_FEEDBACK] ?: true,
             uvSensitivity = runCatching {
-                app.atmos.weather.data.model.UvSensitivity.valueOf(prefs[KEY_UV_SENSITIVITY] ?: app.atmos.weather.data.model.UvSensitivity.NORMAL.name)
-            }.getOrDefault(app.atmos.weather.data.model.UvSensitivity.NORMAL)
+                UvSensitivity.valueOf(prefs[KEY_UV_SENSITIVITY] ?: UvSensitivity.NORMAL.name)
+            }.getOrDefault(UvSensitivity.NORMAL),
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false,
+            aqiScale = runCatching {
+                AqiScale.valueOf(prefs[KEY_AQI_SCALE] ?: AqiScale.US_EPA.name)
+            }.getOrDefault(AqiScale.US_EPA),
+            rainAlertThresholdPercent = prefs[KEY_RAIN_ALERT_THRESHOLD] ?: 50,
+            radarPlaybackSpeed = runCatching {
+                RadarPlaybackSpeed.valueOf(prefs[KEY_RADAR_SPEED] ?: RadarPlaybackSpeed.NORMAL.name)
+            }.getOrDefault(RadarPlaybackSpeed.NORMAL),
+            defaultRadarLayer = runCatching {
+                DefaultRadarLayerPref.valueOf(prefs[KEY_DEFAULT_RADAR_LAYER] ?: DefaultRadarLayerPref.PRECIPITATION.name)
+            }.getOrDefault(DefaultRadarLayerPref.PRECIPITATION),
+            defaultBasemap = runCatching {
+                DefaultBasemapPref.valueOf(prefs[KEY_DEFAULT_BASEMAP] ?: DefaultBasemapPref.STREET.name)
+            }.getOrDefault(DefaultBasemapPref.STREET)
         )
     }
+
+    val userPreferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { readPreferences(it) }
 
     val savedLocationsFlow: Flow<List<LocationItem>> = context.dataStore.data.map { prefs ->
         val rawJson = prefs[KEY_SAVED_LOCATIONS]
@@ -147,68 +175,7 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
         context.dataStore.edit { prefs ->
-            val homeSections = prefs[KEY_HOME_SECTIONS]?.let { raw ->
-                runCatching { json.decodeFromString<HomeScreenSectionConfig>(raw) }.getOrNull()
-            } ?: HomeScreenSectionConfig()
-
-            val current = UserPreferences(
-                tempUnit = runCatching {
-                    TemperatureUnit.valueOf(prefs[KEY_TEMP_UNIT] ?: TemperatureUnit.CELSIUS.name)
-                }.getOrDefault(TemperatureUnit.CELSIUS),
-                speedUnit = runCatching {
-                    WindSpeedUnit.valueOf(prefs[KEY_SPEED_UNIT] ?: WindSpeedUnit.KMH.name)
-                }.getOrDefault(WindSpeedUnit.KMH),
-                pressureUnit = runCatching {
-                    PressureUnit.valueOf(prefs[KEY_PRESSURE_UNIT] ?: PressureUnit.HPA.name)
-                }.getOrDefault(PressureUnit.HPA),
-                precipUnit = runCatching {
-                    PrecipitationUnit.valueOf(prefs[KEY_PRECIP_UNIT] ?: PrecipitationUnit.MILLIMETERS.name)
-                }.getOrDefault(PrecipitationUnit.MILLIMETERS),
-                visibilityUnit = runCatching {
-                    VisibilityUnit.valueOf(prefs[KEY_VISIBILITY_UNIT] ?: VisibilityUnit.KILOMETERS.name)
-                }.getOrDefault(VisibilityUnit.KILOMETERS),
-                timeFormat = runCatching {
-                    TimeFormat.valueOf(prefs[KEY_TIME_FORMAT] ?: TimeFormat.H24.name)
-                }.getOrDefault(TimeFormat.H24),
-                themeMode = runCatching {
-                    ThemeMode.valueOf(prefs[KEY_THEME_MODE] ?: ThemeMode.SYSTEM.name)
-                }.getOrDefault(ThemeMode.SYSTEM),
-                themePalette = runCatching {
-                    ThemePalette.valueOf(prefs[KEY_THEME_PALETTE] ?: ThemePalette.ATMOS_BLUE.name)
-                }.getOrDefault(ThemePalette.ATMOS_BLUE),
-                dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
-                animationsEnabled = prefs[KEY_ANIMATIONS] ?: true,
-                animationIntensity = runCatching {
-                    AnimationIntensity.valueOf(prefs[KEY_ANIMATION_INTENSITY] ?: AnimationIntensity.NORMAL.name)
-                }.getOrDefault(AnimationIntensity.NORMAL),
-                parallaxIntensity = runCatching {
-                    ParallaxIntensity.valueOf(prefs[KEY_PARALLAX_INTENSITY] ?: ParallaxIntensity.BALANCED.name)
-                }.getOrDefault(ParallaxIntensity.BALANCED),
-                reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false,
-                cornerRadius = runCatching {
-                    CardCornerRadius.valueOf(prefs[KEY_CORNER_RADIUS] ?: CardCornerRadius.EXPRESSIVE.name)
-                }.getOrDefault(CardCornerRadius.EXPRESSIVE),
-                iconStyle = runCatching {
-                    WeatherIconStyle.valueOf(prefs[KEY_ICON_STYLE] ?: WeatherIconStyle.ROUNDED.name)
-                }.getOrDefault(WeatherIconStyle.ROUNDED),
-                useGpsLocation = prefs[KEY_USE_GPS] ?: false,
-                homeSections = homeSections,
-                providerType = runCatching {
-                    WeatherProviderType.valueOf(prefs[KEY_PROVIDER_TYPE] ?: WeatherProviderType.OPEN_METEO.name)
-                }.getOrDefault(WeatherProviderType.OPEN_METEO),
-                customApiKey = prefs[KEY_CUSTOM_API_KEY] ?: "",
-                refreshInterval = runCatching {
-                    BackgroundRefreshInterval.valueOf(prefs[KEY_REFRESH_INTERVAL] ?: BackgroundRefreshInterval.HOURS_2.name)
-                }.getOrDefault(BackgroundRefreshInterval.HOURS_2),
-                weatherAlertNotifications = prefs[KEY_ALERT_NOTIFICATIONS] ?: true,
-                rainNotifications = prefs[KEY_RAIN_NOTIFICATIONS] ?: true,
-                dailySummaryNotification = prefs[KEY_DAILY_SUMMARY_NOTIFICATION] ?: false,
-                hapticFeedbackEnabled = prefs[KEY_HAPTIC_FEEDBACK] ?: true,
-                uvSensitivity = runCatching {
-                    app.atmos.weather.data.model.UvSensitivity.valueOf(prefs[KEY_UV_SENSITIVITY] ?: app.atmos.weather.data.model.UvSensitivity.NORMAL.name)
-                }.getOrDefault(app.atmos.weather.data.model.UvSensitivity.NORMAL)
-            )
-            val updated = transform(current)
+            val updated = transform(readPreferences(prefs))
             prefs[KEY_TEMP_UNIT] = updated.tempUnit.name
             prefs[KEY_SPEED_UNIT] = updated.speedUnit.name
             prefs[KEY_PRESSURE_UNIT] = updated.pressureUnit.name
@@ -234,6 +201,12 @@ class PreferencesManager(private val context: Context) {
             prefs[KEY_DAILY_SUMMARY_NOTIFICATION] = updated.dailySummaryNotification
             prefs[KEY_HAPTIC_FEEDBACK] = updated.hapticFeedbackEnabled
             prefs[KEY_UV_SENSITIVITY] = updated.uvSensitivity.name
+            prefs[KEY_ONBOARDING_COMPLETED] = updated.onboardingCompleted
+            prefs[KEY_AQI_SCALE] = updated.aqiScale.name
+            prefs[KEY_RAIN_ALERT_THRESHOLD] = updated.rainAlertThresholdPercent
+            prefs[KEY_RADAR_SPEED] = updated.radarPlaybackSpeed.name
+            prefs[KEY_DEFAULT_RADAR_LAYER] = updated.defaultRadarLayer.name
+            prefs[KEY_DEFAULT_BASEMAP] = updated.defaultBasemap.name
         }
     }
 

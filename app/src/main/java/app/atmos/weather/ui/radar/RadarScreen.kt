@@ -1,76 +1,121 @@
 package app.atmos.weather.ui.radar
 
-import android.annotation.SuppressLint
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.data.model.TemperatureUnit
+import app.atmos.weather.data.model.WeatherCondition
 import app.atmos.weather.data.model.WindSpeedUnit
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import org.json.JSONObject
+import app.atmos.weather.ui.components.getWeatherIcon
 
 @Composable
 fun RadarScreen(
     viewModel: RadarViewModel,
+    onNavigateToWeather: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val selectedLocation by viewModel.selectedLocation.collectAsStateWithLifecycle()
+    val savedLocations by viewModel.savedLocations.collectAsStateWithLifecycle()
     val userPreferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val selectedBasemap by viewModel.selectedBasemap.collectAsStateWithLifecycle()
     val selectedLayer by viewModel.selectedLayer.collectAsStateWithLifecycle()
@@ -81,6 +126,13 @@ fun RadarScreen(
     val isLoadingRadar by viewModel.isLoadingRadar.collectAsStateWithLifecycle()
     val radarError by viewModel.radarError.collectAsStateWithLifecycle()
     val gridPoints by viewModel.gridPoints.collectAsStateWithLifecycle()
+    val myDeviceLocation by viewModel.myDeviceLocation.collectAsStateWithLifecycle()
+    val isLocatingGps by viewModel.isLocatingGps.collectAsStateWithLifecycle()
+    val inspectedPoint by viewModel.inspectedMapPoint.collectAsStateWithLifecycle()
+    val cameraTarget by viewModel.cameraTarget.collectAsStateWithLifecycle()
+    val radarSearchQuery by viewModel.radarSearchQuery.collectAsStateWithLifecycle()
+    val radarSearchResults by viewModel.radarSearchResults.collectAsStateWithLifecycle()
+    val isSearchingMap by viewModel.isSearchingMap.collectAsStateWithLifecycle()
 
     val haptic = LocalHapticFeedback.current
     fun triggerHaptic() {
@@ -90,18 +142,43 @@ fun RadarScreen(
     }
 
     var showBasemapMenu by remember { mutableStateOf(false) }
-    var showLayerMenu by remember { mutableStateOf(false) }
+    var showLocationMenu by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var zoomStepCommand by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    var zoomToken by remember { mutableLongStateOf(0L) }
 
-    val mapBgColor = when (selectedBasemap) {
-        BasemapType.OPEN_STREET_MAP -> Color(0xFFE8ECEF)
-        BasemapType.ESRI_TOPO -> Color(0xFF141F28)
-        BasemapType.ESRI_IMAGERY -> Color(0xFF0F1A24)
+    val hasLocationPermission: () -> Boolean = {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 
-    var webViewInstance by remember { mutableStateOf<WebView?>(null) }
-    var isWebViewReady by remember { mutableStateOf(false) }
-    val lat = selectedLocation?.latitude ?: 51.5074
-    val lon = selectedLocation?.longitude ?: -0.1278
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            viewModel.locateMyDevice(
+                context = context,
+                saveAndSelectGpsCity = true,
+                recenterMap = true,
+                onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+            )
+        } else {
+            Toast.makeText(context, "Location permission needed to show your live GPS pin", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Automatically acquire live GPS beacon on Radar entry when permission is granted
+    LaunchedEffect(Unit) {
+        if (hasLocationPermission()) {
+            viewModel.locateMyDevice(
+                context = context,
+                saveAndSelectGpsCity = selectedLocation?.isCurrentLocation != true && myDeviceLocation == null,
+                recenterMap = !viewModel.hasCameraMovedByUser
+            )
+        }
+    }
 
     val timelineListState = rememberLazyListState()
     LaunchedEffect(currentFrameIndex, frames.size) {
@@ -110,219 +187,259 @@ fun RadarScreen(
         }
     }
 
-    // Update basemap dynamically without reloading Leaflet DOM
-    LaunchedEffect(isWebViewReady, selectedBasemap) {
-        val wv = webViewInstance ?: return@LaunchedEffect
-        if (!isWebViewReady) return@LaunchedEffect
-        val (tileUrl, tileAttr) = basemapTileConfig(selectedBasemap)
-        val js = "if (window.setBasemap) window.setBasemap(${JSONObject.quote(tileUrl)}, ${JSONObject.quote(tileAttr)});"
-        wv.evaluateJavascript(js, null)
-    }
+    val refreshTransition = rememberInfiniteTransition(label = "radar_sync_spin")
+    val refreshRotation by refreshTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "refresh_rotation"
+    )
 
-    // Recenter map dynamically when active city changes
-    LaunchedEffect(isWebViewReady, lat, lon) {
-        val wv = webViewInstance ?: return@LaunchedEffect
-        if (!isWebViewReady) return@LaunchedEffect
-        val js = "if (window.recenterMap) window.recenterMap($lat, $lon);"
-        wv.evaluateJavascript(js, null)
-    }
-
-    // Push live Radar/Satellite tile frame + Regional Wind/Temp telemetry grid whenever state updates
     val currentFrame = frames.getOrNull(currentFrameIndex)
-    LaunchedEffect(
-        isWebViewReady,
-        selectedLayer,
-        radarHost,
-        currentFrameIndex,
-        currentFrame?.path,
-        currentFrame?.satellitePath,
-        gridPoints,
-        userPreferences.tempUnit,
-        userPreferences.speedUnit
-    ) {
-        val wv = webViewInstance ?: return@LaunchedEffect
-        if (!isWebViewReady) return@LaunchedEffect
-
-        when (selectedLayer) {
-            RadarLayer.PRECIPITATION -> {
-                val path = currentFrame?.path.orEmpty()
-                wv.evaluateJavascript(
-                    "if (window.setRadarFrame) window.setRadarFrame(${JSONObject.quote(radarHost)}, ${JSONObject.quote(path)}, false);",
-                    null
-                )
-                wv.evaluateJavascript(
-                    "if (window.setGridOverlay) window.setGridOverlay('NONE', [], '');",
-                    null
-                )
-            }
-            RadarLayer.CLOUDS -> {
-                val satPath = currentFrame?.satellitePath.orEmpty()
-                wv.evaluateJavascript(
-                    "if (window.setRadarFrame) window.setRadarFrame(${JSONObject.quote(radarHost)}, ${JSONObject.quote(satPath)}, true);",
-                    null
-                )
-                wv.evaluateJavascript(
-                    "if (window.setGridOverlay) window.setGridOverlay('NONE', [], '');",
-                    null
-                )
-            }
-            RadarLayer.WIND -> {
-                wv.evaluateJavascript(
-                    "if (window.setRadarFrame) window.setRadarFrame('', '', false);",
-                    null
-                )
-                val gridJson = Json.encodeToString(gridPoints)
-                wv.evaluateJavascript(
-                    "if (window.setGridOverlay) window.setGridOverlay('WIND', $gridJson, ${JSONObject.quote(userPreferences.speedUnit.name)});",
-                    null
-                )
-            }
-            RadarLayer.TEMPERATURE -> {
-                wv.evaluateJavascript(
-                    "if (window.setRadarFrame) window.setRadarFrame('', '', false);",
-                    null
-                )
-                val gridJson = Json.encodeToString(gridPoints)
-                wv.evaluateJavascript(
-                    "if (window.setGridOverlay) window.setGridOverlay('TEMPERATURE', $gridJson, ${JSONObject.quote(userPreferences.tempUnit.name)});",
-                    null
-                )
-            }
-        }
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(mapBgColor)
             .testTag("radar_screen")
     ) {
-        // Real Interactive Weather Radar Map (Leaflet.js + Basemaps + RainViewer Tiles + Open-Meteo Telemetry Grid)
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    @SuppressLint("SetJavaScriptEnabled")
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            super.onPageFinished(view, url)
-                            isWebViewReady = true
-                        }
-                    }
-                    loadDataWithBaseURL(
-                        "https://atmos.weather",
-                        buildRadarHtml(lat, lon, selectedBasemap),
-                        "text/html",
-                        "UTF-8",
-                        null
-                    )
-                    webViewInstance = this
-                }
+        // 1. Native 60fps Jetpack Compose Slippy Map + RainViewer Radar + Live GPS Beacon
+        InteractiveRadarMap(
+            tileLoader = viewModel.tileLoader,
+            basemap = selectedBasemap,
+            selectedLayer = selectedLayer,
+            radarHost = radarHost,
+            radarFrame = currentFrame,
+            gridPoints = gridPoints,
+            tempUnit = userPreferences.tempUnit,
+            speedUnit = userPreferences.speedUnit,
+            myDeviceLocation = myDeviceLocation,
+            savedLocations = savedLocations,
+            selectedLocationId = selectedLocation?.id,
+            inspectedPoint = inspectedPoint,
+            initialLat = viewModel.lastCameraLat,
+            initialLon = viewModel.lastCameraLon,
+            initialZoom = viewModel.lastCameraZoom,
+            cameraTarget = cameraTarget,
+            zoomStepCommand = zoomStepCommand,
+            onCameraChanged = { lat, lon, zoom ->
+                viewModel.updateCameraPosition(lat, lon, zoom, byUser = true)
             },
-            update = { webView ->
-                webViewInstance = webView
+            onMapTapped = { lat, lon ->
+                triggerHaptic()
+                showSearchBar = false
+                viewModel.inspectMapCoordinate(context, lat, lon)
+            },
+            onCityPinTapped = { loc ->
+                triggerHaptic()
+                showSearchBar = false
+                viewModel.selectSavedLocationById(loc.id)
             },
             modifier = Modifier.fillMaxSize()
         )
 
-        // Top Header: Active Location, Layer Pill & Basemap Selector
+        // 2. Top Translucent HUD: Location Dropdown + Inline Map Search + Basemap + Layer Chips
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
                 .align(Alignment.TopCenter),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                shape = MaterialTheme.shapes.large,
-                tonalElevation = 6.dp
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(24.dp)
+                    ),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 6.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = selectedLocation?.displayName ?: "Radar View",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
+                    // Location / GPS Switcher
+                    Box(modifier = Modifier.weight(1f)) {
                         Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { showLocationMenu = true }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("radar_location_selector"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "${selectedLayer.label} • ${selectedBasemap.displayName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.sp
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(
+                                        if (myDeviceLocation != null) Color(0xFF1E88E5).copy(alpha = 0.14f)
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (myDeviceLocation != null) Icons.Default.MyLocation else Icons.Default.LocationOn,
+                                    contentDescription = "Map location",
+                                    tint = if (myDeviceLocation != null) Color(0xFF1E88E5) else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                val titleText = when {
+                                    myDeviceLocation != null && selectedLocation?.isCurrentLocation == true ->
+                                        "You • ${myDeviceLocation!!.label}"
+                                    else ->
+                                        selectedLocation?.name ?: myDeviceLocation?.label ?: "Weather Map"
+                                }
+                                Text(
+                                    text = titleText,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${selectedBasemap.displayName} • Tap map to inspect",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Switch map city",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
-                            if (isLoadingRadar) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
+                        }
+
+                        DropdownMenu(
+                            expanded = showLocationMenu,
+                            onDismissRequest = { showLocationMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MyLocation,
+                                            contentDescription = null,
+                                            tint = Color(0xFF1E88E5),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = myDeviceLocation?.let { "My GPS (${it.label})" } ?: "Find My GPS Location",
+                                            color = Color(0xFF1E88E5),
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showLocationMenu = false
+                                    triggerHaptic()
+                                    if (hasLocationPermission()) {
+                                        viewModel.locateMyDevice(
+                                            context = context,
+                                            saveAndSelectGpsCity = true,
+                                            recenterMap = true,
+                                            onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                                        )
+                                    } else {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+
+                            savedLocations.forEach { loc ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(loc.displayName)
+                                            if (loc.id == selectedLocation?.id) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        showLocationMenu = false
+                                        triggerHaptic()
+                                        viewModel.selectSavedLocationById(loc.id)
+                                    }
                                 )
                             }
                         }
                     }
 
-                    // Basemap and Layer Choosers (48dp touch targets)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // Refresh Radar Button
-                        Surface(
+                    // Action Pills: Map Search, Basemap Style, Live Refresh
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                triggerHaptic()
+                                showSearchBar = !showSearchBar
+                                if (!showSearchBar) viewModel.clearRadarSearch()
+                            },
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    triggerHaptic()
-                                    viewModel.refreshRadar()
-                                }
-                                .testTag("radar_refresh_btn"),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = CircleShape
+                                .minimumInteractiveComponentSize()
+                                .testTag("radar_search_btn")
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Refresh Radar",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = "Search place on map",
+                                tint = if (showSearchBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
-                        // Basemap Selector Button
                         Box {
-                            Surface(
+                            IconButton(
+                                onClick = {
+                                    triggerHaptic()
+                                    showBasemapMenu = true
+                                },
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        triggerHaptic()
-                                        showBasemapMenu = true
-                                    }
-                                    .testTag("radar_basemap_btn"),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("radar_basemap_btn")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Map,
-                                        contentDescription = "Change Basemap",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Default.Map,
+                                    contentDescription = "Map style",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
 
                             DropdownMenu(
@@ -357,57 +474,96 @@ fun RadarScreen(
                             }
                         }
 
-                        // Layer Selector Button
-                        Box {
-                            Surface(
+                        IconButton(
+                            onClick = {
+                                triggerHaptic()
+                                viewModel.refreshRadar()
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("radar_refresh_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh radar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        triggerHaptic()
-                                        showLayerMenu = true
-                                    }
-                                    .testTag("radar_layer_btn"),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = CircleShape
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Layers,
-                                        contentDescription = "Select Layer",
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                                    .size(20.dp)
+                                    .rotate(if (isLoadingRadar) refreshRotation else 0f)
+                            )
+                        }
+                    }
+                }
+            }
 
-                            DropdownMenu(
-                                expanded = showLayerMenu,
-                                onDismissRequest = { showLayerMenu = false }
-                            ) {
-                                RadarLayer.entries.forEach { layer ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text(layer.label)
-                                                if (layer == selectedLayer) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = "Selected",
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onClick = {
+            // Expandable Inline Map Place Search
+            AnimatedVisibility(
+                visible = showSearchBar,
+                enter = expandVertically(spring()) + fadeIn(),
+                exit = shrinkVertically(spring()) + fadeOut()
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(20.dp),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        OutlinedTextField(
+                            value = radarSearchQuery,
+                            onValueChange = { viewModel.onRadarSearchQueryChange(it) },
+                            placeholder = { Text("Jump map to any city or town…", fontSize = 13.sp) },
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            trailingIcon = {
+                                if (isSearchingMap) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else if (radarSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { viewModel.clearRadarSearch() }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("radar_search_input")
+                        )
+
+                        if (radarSearchResults.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            radarSearchResults.take(5).forEach { result ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
                                             triggerHaptic()
-                                            viewModel.selectLayer(layer)
-                                            showLayerMenu = false
+                                            showSearchBar = false
+                                            viewModel.selectSearchResult(context, result)
                                         }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                                        .testTag("radar_search_result_${result.name}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = result.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -416,26 +572,76 @@ fun RadarScreen(
                 }
             }
 
-            // Real Attribution Pill
-            Surface(
-                color = Color.Black.copy(alpha = 0.58f),
-                shape = RoundedCornerShape(12.dp)
+            // One-Tap Quick Weather Layer Pills
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("radar_layer_btn"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "${selectedBasemap.attribution} • Live feed by RainViewer / Open-Meteo",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                RadarLayer.entries.forEach { layer ->
+                    val isSelected = layer == selectedLayer
+                    val chipBg by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        animationSpec = tween(200),
+                        label = "layer_chip_bg_${layer.name}"
+                    )
+                    val chipFg by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurface,
+                        animationSpec = tween(200),
+                        label = "layer_chip_fg_${layer.name}"
+                    )
+
+                    Surface(
+                        color = chipBg,
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = if (isSelected) 4.dp else 2.dp,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .clickable {
+                                triggerHaptic()
+                                viewModel.selectLayer(layer)
+                            }
+                            .testTag("radar_layer_chip_${layer.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = layerIcon(layer),
+                                contentDescription = null,
+                                tint = chipFg,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = layerShortName(layer),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = chipFg
+                            )
+                        }
+                    }
+                }
             }
 
-            // Retry Banner if RainViewer feed failed
+            // Retry Banner if RainViewer feed is offline
             AnimatedVisibility(visible = radarError != null) {
                 radarError?.let { errorMsg ->
                     Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.95f),
                         shape = RoundedCornerShape(14.dp),
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
@@ -466,59 +672,78 @@ fun RadarScreen(
             }
         }
 
-        // Floating Map Controls (Zoom In, Zoom Out, Recenter — 48dp touch targets)
+        // 3. Right Floating Glassmorphic Controls: Grouped Zoom Capsule + My GPS Beacon
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(end = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        triggerHaptic()
-                        viewModel.zoomIn()
-                        webViewInstance?.evaluateJavascript("if (typeof map !== 'undefined') map.zoomIn();", null)
-                    }
-                    .testTag("radar_zoom_in"),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shape = CircleShape,
-                tonalElevation = 4.dp
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 6.dp,
+                modifier = Modifier.border(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    RoundedCornerShape(24.dp)
+                )
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Zoom In",
-                        tint = MaterialTheme.colorScheme.onSurface
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                            .clickable {
+                                triggerHaptic()
+                                viewModel.zoomIn()
+                                zoomToken++
+                                zoomStepCommand = 1 to zoomToken
+                            }
+                            .testTag("radar_zoom_in"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Zoom In",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.width(28.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
+
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                            .clickable {
+                                triggerHaptic()
+                                viewModel.zoomOut()
+                                zoomToken++
+                                zoomStepCommand = -1 to zoomToken
+                            }
+                            .testTag("radar_zoom_out"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = "Zoom Out",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        triggerHaptic()
-                        viewModel.zoomOut()
-                        webViewInstance?.evaluateJavascript("if (typeof map !== 'undefined') map.zoomOut();", null)
-                    }
-                    .testTag("radar_zoom_out"),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shape = CircleShape,
-                tonalElevation = 4.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = "Zoom Out",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
+            val gpsBtnColor by animateColorAsState(
+                targetValue = if (myDeviceLocation != null) Color(0xFF1E88E5)
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                animationSpec = tween(250),
+                label = "gps_fab_color"
+            )
             Surface(
                 modifier = Modifier
                     .size(48.dp)
@@ -526,216 +751,363 @@ fun RadarScreen(
                     .clickable {
                         triggerHaptic()
                         viewModel.resetView()
-                        webViewInstance?.evaluateJavascript("if (window.recenterMap) window.recenterMap($lat, $lon);", null)
+                        if (hasLocationPermission()) {
+                            myDeviceLocation?.let { gps ->
+                                viewModel.flyToCoordinate(gps.latitude, gps.longitude, 11.0f)
+                            }
+                            viewModel.locateMyDevice(
+                                context = context,
+                                saveAndSelectGpsCity = true,
+                                recenterMap = true,
+                                onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
+                            )
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
                     }
                     .testTag("radar_recenter"),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                color = gpsBtnColor,
                 shape = CircleShape,
-                tonalElevation = 4.dp
+                shadowElevation = 6.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = "Recenter",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    if (isLocatingGps) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = if (myDeviceLocation != null) Color.White else MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.MyLocation,
+                            contentDescription = "My GPS Location",
+                            tint = if (myDeviceLocation != null) Color.White else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom Controls Container (Legend + Scrollable Timeline Bar)
+        // 4. Bottom Translucent Deck: Spot Weather Inspector + Legend Gradient + Timeline Scrubber
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .align(Alignment.BottomCenter),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Dynamic Layer Intensity Legend (reflecting selected units)
-            Surface(
-                color = Color.Black.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+            AnimatedVisibility(
+                visible = inspectedPoint != null,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "${selectedLayer.label}:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.75f),
-                        fontSize = 10.sp
-                    )
-                    when (selectedLayer) {
-                        RadarLayer.PRECIPITATION -> {
-                            LegendColorItem(color = Color(0xFF64DD17), label = "Light")
-                            LegendColorItem(color = Color(0xFFFFD600), label = "Mod")
-                            LegendColorItem(color = Color(0xFFFF6D00), label = "Heavy")
-                            LegendColorItem(color = Color(0xFFD50000), label = "Severe")
-                        }
-                        RadarLayer.WIND -> {
-                            val speedLabels = when (userPreferences.speedUnit) {
-                                WindSpeedUnit.MPH -> listOf("<10 mph", "20 mph", "30 mph", ">45 mph")
-                                WindSpeedUnit.MS -> listOf("<4 m/s", "8 m/s", "14 m/s", ">20 m/s")
-                                WindSpeedUnit.KNOTS -> listOf("<8 kn", "16 kn", "27 kn", ">40 kn")
-                                WindSpeedUnit.KMH -> listOf("<15 km/h", "30 km/h", "50 km/h", ">75 km/h")
+                inspectedPoint?.let { point ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(22.dp),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                RoundedCornerShape(22.dp)
+                            )
+                            .testTag("radar_inspected_point_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val cond = WeatherCondition.fromWmoCode(point.weatherCode)
+                                Icon(
+                                    imageVector = getWeatherIcon(
+                                        group = cond.group,
+                                        isDay = true,
+                                        iconStyle = userPreferences.iconStyle
+                                    ),
+                                    contentDescription = cond.title,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = point.location.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (point.isLoading) {
+                                        Text(
+                                            text = "Checking live weather at %.3f, %.3f…".format(
+                                                point.location.latitude,
+                                                point.location.longitude
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        val tempText = point.tempCelsius?.let {
+                                            userPreferences.tempUnit.formatWithUnit(it)
+                                        } ?: "--"
+                                        val windText = point.windKmh?.let {
+                                            userPreferences.speedUnit.format(it)
+                                        } ?: "--"
+                                        Text(
+                                            text = "$tempText • ${cond.title} • Wind $windText",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
-                            LegendColorItem(color = Color(0xFF4FC3F7), label = speedLabels[0])
-                            LegendColorItem(color = Color(0xFF29B6F6), label = speedLabels[1])
-                            LegendColorItem(color = Color(0xFF0288D1), label = speedLabels[2])
-                            LegendColorItem(color = Color(0xFFE91E63), label = speedLabels[3])
-                        }
-                        RadarLayer.CLOUDS -> {
-                            LegendColorItem(color = Color(0xFFECEFF1).copy(alpha = 0.45f), label = "Thin")
-                            LegendColorItem(color = Color(0xFFCFD8DC), label = "Scattered")
-                            LegendColorItem(color = Color(0xFF90A4AE), label = "Dense")
-                            LegendColorItem(color = Color(0xFF455A64), label = "Storm Top")
-                        }
-                        RadarLayer.TEMPERATURE -> {
-                            val tempLabels = if (userPreferences.tempUnit == TemperatureUnit.FAHRENHEIT) {
-                                listOf("<32°F", "59°F", "82°F", ">100°F")
-                            } else {
-                                listOf("<0°C", "15°C", "28°C", ">38°C")
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Button(
+                                    onClick = {
+                                        triggerHaptic()
+                                        viewModel.saveAndSelectLocation(point.location)
+                                        viewModel.clearInspectedPoint()
+                                        onNavigateToWeather()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("radar_inspect_open_forecast")
+                                ) {
+                                    Text("Forecast", fontSize = 12.sp)
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        triggerHaptic()
+                                        viewModel.clearInspectedPoint()
+                                    },
+                                    modifier = Modifier.testTag("radar_inspect_close")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss pinned point",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            LegendColorItem(color = Color(0xFF42A5F5), label = tempLabels[0])
-                            LegendColorItem(color = Color(0xFF66BB6A), label = tempLabels[1])
-                            LegendColorItem(color = Color(0xFFFFA726), label = tempLabels[2])
-                            LegendColorItem(color = Color(0xFFEF5350), label = tempLabels[3])
                         }
                     }
                 }
             }
 
-            // Radar Player & Scrollable Timeline Scrubber Bar
+            // Unified Translucent Bottom Dock (Legend Ramp + Timeline Player)
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                shape = MaterialTheme.shapes.large,
-                tonalElevation = 8.dp,
-                modifier = Modifier.fillMaxWidth()
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        RoundedCornerShape(24.dp)
+                    )
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Step Backward
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                triggerHaptic()
-                                viewModel.stepBackward()
-                            }
-                            .testTag("radar_step_back"),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = "Step Backward",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                    // Animated Layer Scale Legend
+                    AnimatedContent(
+                        targetState = selectedLayer,
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                        label = "legend_scale"
+                    ) { layer ->
+                        val (colors, minLabel, maxLabel) = legendConfig(
+                            layer = layer,
+                            tempUnit = userPreferences.tempUnit,
+                            speedUnit = userPreferences.speedUnit
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = layer.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
                             )
-                        }
-                    }
-
-                    // Play/Pause Button
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                triggerHaptic()
-                                viewModel.togglePlayPause()
-                            }
-                            .testTag("radar_play_button"),
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimary
+                            Text(
+                                text = minLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
                             )
-                        }
-                    }
-
-                    // Step Forward
-                    Surface(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                triggerHaptic()
-                                viewModel.stepForward()
-                            }
-                            .testTag("radar_step_next"),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = CircleShape
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Step Forward",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    // Scrollable Timeline Frame Pills (never crushed on narrow screens)
-                    LazyRow(
-                        state = timelineListState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("radar_timeline_row"),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp)
-                    ) {
-                        itemsIndexed(frames) { index, frame ->
-                            val isSelected = index == currentFrameIndex
-                            val pillColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                            }
-                            val textColor = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            val displayLabel = userPreferences.timeFormat.formatTimeString(frame.timeLabel)
-
                             Box(
                                 modifier = Modifier
-                                    .widthIn(min = 56.dp)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(pillColor)
-                                    .clickable {
-                                        triggerHaptic()
-                                        viewModel.selectFrame(index)
-                                    }
-                                    .padding(horizontal = 10.dp)
-                                    .testTag("radar_frame_pill_$index"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = displayLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = textColor,
-                                    fontSize = 11.sp,
-                                    maxLines = 1
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Brush.horizontalGradient(colors))
+                            )
+                            Text(
+                                text = maxLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+
+                    // Player Controls + Smooth Timeline Pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    triggerHaptic()
+                                    viewModel.stepBackward()
+                                }
+                                .testTag("radar_step_back"),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = CircleShape
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipPrevious,
+                                    contentDescription = "Step Backward",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    triggerHaptic()
+                                    viewModel.togglePlayPause()
+                                }
+                                .testTag("radar_play_button"),
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    triggerHaptic()
+                                    viewModel.stepForward()
+                                }
+                                .testTag("radar_step_next"),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = CircleShape
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.SkipNext,
+                                    contentDescription = "Step Forward",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+
+                        LazyRow(
+                            state = timelineListState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("radar_timeline_row"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp)
+                        ) {
+                            itemsIndexed(frames) { index, frame ->
+                                val isSelected = index == currentFrameIndex
+                                val pillColor by animateColorAsState(
+                                    targetValue = if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    animationSpec = tween(180),
+                                    label = "pill_bg_$index"
+                                )
+                                val textColor by animateColorAsState(
+                                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    animationSpec = tween(180),
+                                    label = "pill_fg_$index"
+                                )
+                                val displayLabel = userPreferences.timeFormat.formatTimeString(frame.timeLabel)
+
+                                Row(
+                                    modifier = Modifier
+                                        .widthIn(min = 52.dp)
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(pillColor)
+                                        .clickable {
+                                            triggerHaptic()
+                                            viewModel.selectFrame(index)
+                                        }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("radar_frame_pill_$index"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (frame.timeLabel == "Now") {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .background(
+                                                    if (isSelected) Color(0xFFA5D6A7) else Color(0xFF4CAF50),
+                                                    CircleShape
+                                                )
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                    Text(
+                                        text = displayLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = textColor,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -743,187 +1115,58 @@ fun RadarScreen(
     }
 }
 
-@Composable
-private fun LegendColorItem(color: Color, label: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(color, CircleShape)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.9f),
-            fontSize = 10.sp
+private fun layerIcon(layer: RadarLayer): ImageVector = when (layer) {
+    RadarLayer.PRECIPITATION -> Icons.Rounded.WaterDrop
+    RadarLayer.WIND -> Icons.Rounded.Air
+    RadarLayer.CLOUDS -> Icons.Rounded.Cloud
+    RadarLayer.TEMPERATURE -> Icons.Rounded.Thermostat
+}
+
+private fun layerShortName(layer: RadarLayer): String = when (layer) {
+    RadarLayer.PRECIPITATION -> "Radar"
+    RadarLayer.WIND -> "Wind"
+    RadarLayer.CLOUDS -> "Clouds"
+    RadarLayer.TEMPERATURE -> "Temp"
+}
+
+private fun legendConfig(
+    layer: RadarLayer,
+    tempUnit: TemperatureUnit,
+    speedUnit: WindSpeedUnit
+): Triple<List<Color>, String, String> = when (layer) {
+    RadarLayer.PRECIPITATION -> Triple(
+        listOf(Color(0xFF64DD17), Color(0xFFFFD600), Color(0xFFFF6D00), Color(0xFFD50000)),
+        "Light",
+        "Severe"
+    )
+    RadarLayer.WIND -> {
+        val (minW, maxW) = when (speedUnit) {
+            WindSpeedUnit.MPH -> "<10" to ">45 mph"
+            WindSpeedUnit.MS -> "<4" to ">20 m/s"
+            WindSpeedUnit.KNOTS -> "<8" to ">40 kn"
+            WindSpeedUnit.KMH -> "<15" to ">75 km/h"
+        }
+        Triple(
+            listOf(Color(0xFF4FC3F7), Color(0xFF29B6F6), Color(0xFF0288D1), Color(0xFFE91E63)),
+            minW,
+            maxW
         )
     }
-}
-
-private fun basemapTileConfig(basemap: BasemapType): Pair<String, String> = when (basemap) {
-    BasemapType.OPEN_STREET_MAP ->
-        "https://tile.openstreetmap.org/{z}/{x}/{y}.png" to "&copy; OpenStreetMap contributors"
-    BasemapType.ESRI_TOPO ->
-        "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png" to "&copy; CartoDB &copy; OpenStreetMap"
-    BasemapType.ESRI_IMAGERY ->
-        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}" to "&copy; Esri &copy; OpenStreetMap"
-}
-
-private fun buildRadarHtml(
-    lat: Double,
-    lon: Double,
-    basemap: BasemapType
-): String {
-    val (tileUrl, tileAttr) = basemapTileConfig(basemap)
-
-    return """
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-      <style>
-        html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #121c24; }
-        .leaflet-control-attribution { font-size: 8px !important; background: rgba(0,0,0,0.6) !important; color: #ccc !important; }
-        .leaflet-control-attribution a { color: #80cbc4 !important; }
-        .wind-badge {
-          display: flex; flex-direction: column; align-items: center; justify-content: center;
-          pointer-events: none;
+    RadarLayer.CLOUDS -> Triple(
+        listOf(Color(0xFFECEFF1).copy(alpha = 0.55f), Color(0xFFCFD8DC), Color(0xFF90A4AE), Color(0xFF455A64)),
+        "Thin",
+        "Dense"
+    )
+    RadarLayer.TEMPERATURE -> {
+        val (minT, maxT) = if (tempUnit == TemperatureUnit.FAHRENHEIT) {
+            "<32°F" to ">100°F"
+        } else {
+            "<0°C" to ">38°C"
         }
-        .wind-text {
-          background: rgba(15, 25, 36, 0.78); color: #fff; font-family: sans-serif;
-          font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 6px;
-          margin-top: 2px; white-space: nowrap;
-        }
-        .temp-pill {
-          background: rgba(15, 25, 36, 0.85); color: #fff; font-family: sans-serif;
-          font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 10px;
-          border: 1.5px solid rgba(255,255,255,0.6); text-align: center; white-space: nowrap;
-        }
-      </style>
-    </head>
-    <body>
-      <div id="map"></div>
-      <script>
-        var map = L.map('map', { zoomControl: false, attributionControl: true }).setView([$lat, $lon], 8);
-        var baseLayer = L.tileLayer('$tileUrl', {
-          maxZoom: 19,
-          attribution: '$tileAttr'
-        }).addTo(map);
-
-        var locationMarker = L.circleMarker([$lat, $lon], {
-          radius: 9,
-          fillColor: '#1E88E5',
-          color: '#ffffff',
-          weight: 3,
-          opacity: 1,
-          fillOpacity: 0.95
-        }).addTo(map);
-
-        var radarLayer = null;
-        var gridLayerGroup = L.layerGroup().addTo(map);
-
-        window.setBasemap = function(url, attr) {
-          if (baseLayer) { map.removeLayer(baseLayer); }
-          baseLayer = L.tileLayer(url, { maxZoom: 19, attribution: attr }).addTo(map);
-          baseLayer.bringToBack();
-        };
-
-        window.recenterMap = function(newLat, newLon) {
-          map.setView([newLat, newLon], 8, { animate: true });
-          if (locationMarker) {
-            locationMarker.setLatLng([newLat, newLon]);
-          }
-        };
-
-        window.setRadarFrame = function(host, path, isClouds) {
-          if (radarLayer) {
-            map.removeLayer(radarLayer);
-            radarLayer = null;
-          }
-          if (!host || !path) return;
-          var suffix = isClouds ? '/256/{z}/{x}/{y}/0/0_0.png' : '/256/{z}/{x}/{y}/2/1_1.png';
-          radarLayer = L.tileLayer(host + path + suffix, {
-            opacity: isClouds ? 0.65 : 0.74,
-            zIndex: 10,
-            maxNativeZoom: 7,
-            maxZoom: 19
-          }).addTo(map);
-        };
-
-        function formatWind(kmh, unit) {
-          if (unit === 'MPH') return Math.round(kmh * 0.621371) + ' mph';
-          if (unit === 'MS') return (kmh / 3.6).toFixed(1) + ' m/s';
-          if (unit === 'KNOTS') return Math.round(kmh * 0.539957) + ' kn';
-          return Math.round(kmh) + ' km/h';
-        }
-
-        function windColor(kmh) {
-          if (kmh > 75) return '#E91E63';
-          if (kmh >= 50) return '#0288D1';
-          if (kmh >= 30) return '#29B6F6';
-          return '#4FC3F7';
-        }
-
-        function formatTemp(c, unit) {
-          if (unit === 'FAHRENHEIT') return Math.round((c * 9 / 5) + 32) + '°F';
-          return Math.round(c) + '°C';
-        }
-
-        function tempColor(c) {
-          if (c >= 35) return '#EF5350';
-          if (c >= 24) return '#FFA726';
-          if (c >= 10) return '#66BB6A';
-          return '#42A5F5';
-        }
-
-        window.setGridOverlay = function(layerType, points, unitMode) {
-          gridLayerGroup.clearLayers();
-          if (!points || !Array.isArray(points) || layerType === 'NONE') return;
-
-          points.forEach(function(p) {
-            if (layerType === 'WIND') {
-              var color = windColor(p.windKmh);
-              var label = formatWind(p.windKmh, unitMode);
-              var deg = Math.round(p.windDirDeg);
-              var html = '<div class="wind-badge">' +
-                '<svg width="26" height="26" viewBox="0 0 24 24" style="transform: rotate(' + deg + 'deg);">' +
-                '<path d="M12 2L19 21L12 17L5 21L12 2Z" fill="' + color + '" stroke="#ffffff" stroke-width="1.4"/>' +
-                '</svg>' +
-                '<div class="wind-text">' + label + '</div></div>';
-              var icon = L.divIcon({
-                className: '',
-                html: html,
-                iconSize: [54, 42],
-                iconAnchor: [27, 21]
-              });
-              L.marker([p.lat, p.lon], { icon: icon, interactive: false }).addTo(gridLayerGroup);
-            } else if (layerType === 'TEMPERATURE') {
-              var tColor = tempColor(p.tempC);
-              L.circle([p.lat, p.lon], {
-                radius: 42000,
-                stroke: false,
-                fillColor: tColor,
-                fillOpacity: 0.34,
-                interactive: false
-              }).addTo(gridLayerGroup);
-              var tIcon = L.divIcon({
-                className: '',
-                html: '<div class="temp-pill" style="border-color:' + tColor + ';">' + formatTemp(p.tempC, unitMode) + '</div>',
-                iconSize: [44, 24],
-                iconAnchor: [22, 12]
-              });
-              L.marker([p.lat, p.lon], { icon: tIcon, interactive: false }).addTo(gridLayerGroup);
-            }
-          });
-        };
-      </script>
-    </body>
-    </html>
-    """.trimIndent()
+        Triple(
+            listOf(Color(0xFF42A5F5), Color(0xFF66BB6A), Color(0xFFFFA726), Color(0xFFEF5350)),
+            minT,
+            maxT
+        )
+    }
 }

@@ -83,8 +83,11 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation(libs.androidx.car.app)
+    implementation(libs.androidx.car.app.projected)
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1")
+    testImplementation(libs.androidx.car.app.testing)
 }

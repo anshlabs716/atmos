@@ -22,6 +22,7 @@ import app.atmos.weather.AtmosApplication
 import app.atmos.weather.MainActivity
 import app.atmos.weather.R
 import app.atmos.weather.data.model.BackgroundRefreshInterval
+import app.atmos.weather.widgets.AtmosWidgetUpdater
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
@@ -160,6 +161,7 @@ class WeatherSyncWorker(
 
             if (weatherResult.isSuccess) {
                 val overview = weatherResult.getOrThrow()
+                AtmosWidgetUpdater.updateAllWidgets(context, overview, prefs)
                 ensureChannels(context)
 
                 if (hasNotificationPermission(context)) {
@@ -177,10 +179,10 @@ class WeatherSyncWorker(
                         }
                     }
 
-                    // 2. Upcoming Rain Probability Notification (>= 50% in next 3 hours)
+                    // 2. Upcoming Rain Probability Notification (configurable threshold in next 3 hours)
                     if (prefs.rainNotifications) {
                         val upcomingRain = overview.hourly.take(3).maxByOrNull { it.precipitationProbability }
-                        if (upcomingRain != null && upcomingRain.precipitationProbability >= 50) {
+                        if (upcomingRain != null && upcomingRain.precipitationProbability >= prefs.rainAlertThresholdPercent) {
                             val timeLabel = prefs.timeFormat.formatTimeString(upcomingRain.hourText)
                             postNotification(
                                 context = context,

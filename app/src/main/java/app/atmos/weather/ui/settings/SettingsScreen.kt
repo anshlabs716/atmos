@@ -2,6 +2,8 @@ package app.atmos.weather.ui.settings
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,8 +37,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Cloud
@@ -44,13 +49,18 @@ import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ScreenRotation
@@ -61,8 +71,8 @@ import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -113,11 +123,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.MainActivity
 import app.atmos.weather.R
 import app.atmos.weather.data.model.AnimationIntensity
+import app.atmos.weather.data.model.AqiScale
 import app.atmos.weather.data.model.BackgroundRefreshInterval
 import app.atmos.weather.data.model.CardCornerRadius
+import app.atmos.weather.data.model.DefaultBasemapPref
+import app.atmos.weather.data.model.DefaultRadarLayerPref
 import app.atmos.weather.data.model.ParallaxIntensity
 import app.atmos.weather.data.model.PrecipitationUnit
 import app.atmos.weather.data.model.PressureUnit
+import app.atmos.weather.data.model.RadarPlaybackSpeed
 import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.ThemeMode
 import app.atmos.weather.data.model.ThemePalette
@@ -128,6 +142,8 @@ import app.atmos.weather.data.model.WeatherIconStyle
 import app.atmos.weather.data.model.WeatherProviderType
 import app.atmos.weather.data.model.WindSpeedUnit
 import app.atmos.weather.ui.theme.getPalettePrimary
+import app.atmos.weather.widgets.AtmosCompactWidgetProvider
+import app.atmos.weather.widgets.AtmosForecastWidgetProvider
 import app.atmos.weather.workers.WeatherSyncWorker
 
 @Composable
@@ -140,6 +156,7 @@ fun SettingsScreen(
     val preferences by viewModel.userPreferences.collectAsStateWithLifecycle()
     val connectionTestResult by viewModel.connectionTestResult.collectAsStateWithLifecycle()
     val isTestingConnection by viewModel.isTestingConnection.collectAsStateWithLifecycle()
+    val cacheStats by viewModel.cacheStats.collectAsStateWithLifecycle()
 
     val haptic = LocalHapticFeedback.current
     fun triggerHaptic() {
@@ -151,6 +168,7 @@ fun SettingsScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showShortcutDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
 
     // Re-check system permissions & battery optimization status whenever returning from Android Settings
@@ -283,6 +301,18 @@ fun SettingsScreen(
                     onSelect = { triggerHaptic(); viewModel.setTimeFormat(it) },
                     testTagPrefix = "unit_time"
                 )
+
+                UnitSelectorRow(
+                    label = "Air Quality Scale",
+                    icon = Icons.Outlined.Air,
+                    options = listOf(
+                        AqiScale.US_EPA to "US EPA (0–500)",
+                        AqiScale.EUROPEAN_EAQI to "European EAQI"
+                    ),
+                    selected = preferences.aqiScale,
+                    onSelect = { triggerHaptic(); viewModel.setAqiScale(it) },
+                    testTagPrefix = "unit_aqi_scale"
+                )
             }
         }
 
@@ -378,6 +408,37 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Apps,
                     onClick = { triggerHaptic(); showShortcutDialog = true },
                     testTag = "action_custom_shortcut"
+                )
+            }
+        }
+
+        // Section 2b: Home Screen Widgets
+        item {
+            SettingsCategoryCard(title = "Home Screen Widgets") {
+                Text(
+                    text = "Add live day/night weather widgets to your launcher. Widgets auto-sync whenever weather updates.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                WidgetPinCard(
+                    title = "Atmos Compact Widget (2×2)",
+                    subtitle = "City name, live temperature, condition icon & High/Low",
+                    buttonTag = "pin_compact_widget_btn",
+                    onPin = {
+                        triggerHaptic()
+                        pinAppWidget(context, AtmosCompactWidgetProvider::class.java, "Compact Widget")
+                    }
+                )
+
+                WidgetPinCard(
+                    title = "Atmos Forecast Widget (4×2)",
+                    subtitle = "Current weather plus next 4-hour temperature timeline & refresh",
+                    buttonTag = "pin_forecast_widget_btn",
+                    onPin = {
+                        triggerHaptic()
+                        pinAppWidget(context, AtmosForecastWidgetProvider::class.java, "Hourly Forecast Widget")
+                    }
                 )
             }
         }
@@ -538,6 +599,18 @@ fun SettingsScreen(
                 )
 
                 SettingSwitchRow(
+                    title = "Smart Weather Insights",
+                    subtitle = "Show live rain-window, comfort attire, and daylight recommendations",
+                    icon = Icons.Outlined.AutoAwesome,
+                    checked = sections.showSmartInsights,
+                    onCheckedChange = { checked ->
+                        triggerHaptic()
+                        viewModel.updateSectionConfig { it.copy(showSmartInsights = checked) }
+                    },
+                    testTag = "switch_section_insights"
+                )
+
+                SettingSwitchRow(
                     title = "Air Quality Summary",
                     subtitle = "Show AQI rating and PM2.5 details",
                     icon = Icons.Outlined.Cloud,
@@ -551,6 +624,51 @@ fun SettingsScreen(
             }
         }
 
+        // Section 4b: Radar & Map Defaults
+        item {
+            SettingsCategoryCard(title = "Radar & Map Defaults") {
+                UnitSelectorRow(
+                    label = "Default Basemap Style",
+                    icon = Icons.Outlined.Map,
+                    options = listOf(
+                        DefaultBasemapPref.STREET to "Street Map",
+                        DefaultBasemapPref.DARK to "Dark Vector",
+                        DefaultBasemapPref.SATELLITE to "Satellite"
+                    ),
+                    selected = preferences.defaultBasemap,
+                    onSelect = { triggerHaptic(); viewModel.setDefaultBasemap(it) },
+                    testTagPrefix = "radar_default_basemap"
+                )
+
+                UnitSelectorRow(
+                    label = "Default Weather Layer",
+                    icon = Icons.Outlined.Layers,
+                    options = listOf(
+                        DefaultRadarLayerPref.PRECIPITATION to "Radar",
+                        DefaultRadarLayerPref.WIND to "Wind",
+                        DefaultRadarLayerPref.CLOUDS to "Clouds",
+                        DefaultRadarLayerPref.TEMPERATURE to "Temp"
+                    ),
+                    selected = preferences.defaultRadarLayer,
+                    onSelect = { triggerHaptic(); viewModel.setDefaultRadarLayer(it) },
+                    testTagPrefix = "radar_default_layer"
+                )
+
+                UnitSelectorRow(
+                    label = "Radar Playback Speed",
+                    icon = Icons.Outlined.PlayCircleOutline,
+                    options = listOf(
+                        RadarPlaybackSpeed.SLOW to "Slow",
+                        RadarPlaybackSpeed.NORMAL to "Normal",
+                        RadarPlaybackSpeed.FAST to "Fast"
+                    ),
+                    selected = preferences.radarPlaybackSpeed,
+                    onSelect = { triggerHaptic(); viewModel.setRadarPlaybackSpeed(it) },
+                    testTagPrefix = "radar_playback_speed"
+                )
+            }
+        }
+
         // Section 5: Weather Providers & API Keys
         item {
             SettingsCategoryCard(title = "Weather Providers & Connectivity") {
@@ -558,10 +676,10 @@ fun SettingsScreen(
                     label = "Active Weather Provider",
                     icon = Icons.Outlined.Cloud,
                     options = listOf(
-                        WeatherProviderType.OPEN_METEO to "Open-Meteo",
-                        WeatherProviderType.BOM_AUSTRALIA to "BOM Australia",
-                        WeatherProviderType.OPEN_WEATHER_MAP to "OpenWeatherMap",
-                        WeatherProviderType.WEATHER_API to "WeatherAPI"
+                        WeatherProviderType.OPEN_METEO to "Open-Meteo (Free)",
+                        WeatherProviderType.BOM_AUSTRALIA to "BOM (Free)",
+                        WeatherProviderType.OPEN_WEATHER_MAP to "OpenWeatherMap (Key)",
+                        WeatherProviderType.WEATHER_API to "WeatherAPI (Key)"
                     ),
                     selected = preferences.providerType,
                     onSelect = { triggerHaptic(); viewModel.setProvider(it) },
@@ -569,6 +687,35 @@ fun SettingsScreen(
                 )
 
                 if (!preferences.providerType.isFreeNoKey) {
+                    if (preferences.customApiKey.isBlank()) {
+                        Surface(
+                            color = Color(0xFFFFF8E1),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "No API key entered yet — Atmos automatically falls back to free Open-Meteo so live forecasts keep working.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF795548)
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        triggerHaptic()
+                                        viewModel.setProvider(WeatherProviderType.OPEN_METEO)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("switch_free_open_meteo_btn")
+                                ) {
+                                    Text("Use Free Open-Meteo (No Key Needed)", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
                             value = preferences.customApiKey,
@@ -620,7 +767,11 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = if (preferences.providerType.isFreeNoKey) "Free • No Key Needed" else "Key Required",
+                        text = when {
+                            preferences.providerType.isFreeNoKey -> "Free • No Key Needed"
+                            preferences.customApiKey.isBlank() -> "Auto-Fallback Active"
+                            else -> "Custom Key Ready"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -767,6 +918,15 @@ fun SettingsScreen(
                 )
 
                 SettingSwitchRow(
+                    title = "Auto-Detect GPS on App Launch",
+                    subtitle = "Automatically refresh your local GPS forecast when permission is granted",
+                    icon = Icons.Outlined.MyLocation,
+                    checked = preferences.useGpsLocation,
+                    onCheckedChange = { triggerHaptic(); viewModel.toggleUseGpsOnStartup(it) },
+                    testTag = "switch_gps_startup"
+                )
+
+                SettingSwitchRow(
                     title = "Severe Weather Alert Notifications",
                     subtitle = "High-priority alerts for dangerous storms or gale winds",
                     icon = Icons.Outlined.Notifications,
@@ -777,12 +937,27 @@ fun SettingsScreen(
 
                 SettingSwitchRow(
                     title = "Rain & Shower Warnings",
-                    subtitle = "Notify when rain chance exceeds 50% in the next 3 hours",
+                    subtitle = "Notify when rain chance exceeds ${preferences.rainAlertThresholdPercent}% in the next 3 hours",
                     icon = Icons.Outlined.WaterDrop,
                     checked = preferences.rainNotifications,
                     onCheckedChange = { triggerHaptic(); viewModel.toggleRainNotifications(it) },
                     testTag = "switch_rain_notifs"
                 )
+
+                AnimatedVisibility(visible = preferences.rainNotifications) {
+                    UnitSelectorRow(
+                        label = "Rain Alert Sensitivity",
+                        icon = Icons.Outlined.WaterDrop,
+                        options = listOf(
+                            30 to "30% (Early)",
+                            50 to "50% (Balanced)",
+                            70 to "70% (Likely)"
+                        ),
+                        selected = preferences.rainAlertThresholdPercent,
+                        onSelect = { triggerHaptic(); viewModel.setRainAlertThreshold(it) },
+                        testTagPrefix = "rain_threshold"
+                    )
+                }
 
                 SettingSwitchRow(
                     title = "Daily Forecast Summary",
@@ -842,9 +1017,50 @@ fun SettingsScreen(
             }
         }
 
-        // Section 7: Privacy & Open Source
+        // Section 7: Setup, Storage & Open Source
         item {
-            SettingsCategoryCard(title = "Privacy & Open Source") {
+            SettingsCategoryCard(title = "Setup, Storage & Open Source") {
+                SettingActionRow(
+                    title = "Re-open First-Boot Permission Setup",
+                    subtitle = "Review location, notification, and unit setup walkthrough",
+                    icon = Icons.Outlined.AutoAwesome,
+                    onClick = {
+                        triggerHaptic()
+                        viewModel.resetOnboarding()
+                    },
+                    testTag = "action_reopen_onboarding"
+                )
+
+                val cacheKb = (cacheStats.second / 1024L).coerceAtLeast(if (cacheStats.first > 0) 1L else 0L)
+                SettingActionRow(
+                    title = "Clear Offline Weather Cache",
+                    subtitle = if (cacheStats.first == 0) {
+                        "Cache is currently empty"
+                    } else {
+                        "${cacheStats.first} cached forecasts • $cacheKb KB stored offline"
+                    },
+                    icon = Icons.Outlined.DeleteSweep,
+                    onClick = {
+                        triggerHaptic()
+                        viewModel.clearCache { removed ->
+                            Toast.makeText(
+                                context,
+                                if (removed > 0) "Cleared $removed cached forecasts" else "Cache is already empty",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    testTag = "action_clear_cache"
+                )
+
+                SettingActionRow(
+                    title = "Reset Preferences to Defaults",
+                    subtitle = "Restore default units, theme, radar, and alert settings",
+                    icon = Icons.Outlined.RestartAlt,
+                    onClick = { triggerHaptic(); showResetDialog = true },
+                    testTag = "action_reset_defaults"
+                )
+
                 SettingActionRow(
                     title = "Privacy Policy",
                     subtitle = "No ads, no tracking, zero accounts, 100% on-device storage",
@@ -979,6 +1195,112 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset All Preferences?") },
+            text = {
+                Text(
+                    text = "This restores units, themes, radar defaults, and notification preferences back to their original defaults. Your saved cities remain untouched.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.resetAllDefaults(context)
+                        showResetDialog = false
+                        Toast.makeText(context, "Preferences reset to defaults", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Reset", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun WidgetPinCard(
+    title: String,
+    subtitle: String,
+    buttonTag: String,
+    onPin: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Widgets,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
+            }
+
+            Button(
+                onClick = onPin,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.testTag(buttonTag)
+            ) {
+                Text("Add", fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+private fun pinAppWidget(context: Context, providerClass: Class<*>, label: String) {
+    val manager = AppWidgetManager.getInstance(context)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.isRequestPinAppWidgetSupported) {
+        val component = ComponentName(context, providerClass)
+        val requested = manager.requestPinAppWidget(component, null, null)
+        Toast.makeText(
+            context,
+            if (requested) "Pin prompt sent for $label" else "Long-press home screen → Widgets → Atmos",
+            Toast.LENGTH_SHORT
+        ).show()
+    } else {
+        Toast.makeText(
+            context,
+            "Long-press your home screen and choose Widgets → Atmos",
+            Toast.LENGTH_LONG
+        ).show()
     }
 }
 

@@ -201,4 +201,111 @@ class WeatherUnitTest {
         assertTrue(summaryF.contains("77°F"))
         assertTrue(summaryF.contains("59°F"))
     }
+
+    @Test
+    fun testRadarMapBasemapsAndGpsPoint() {
+        assertEquals("Street Map", app.atmos.weather.ui.radar.BasemapType.OPEN_STREET_MAP.displayName)
+        assertEquals("Dark Vector", app.atmos.weather.ui.radar.BasemapType.ESRI_TOPO.displayName)
+        assertEquals("Satellite Imagery", app.atmos.weather.ui.radar.BasemapType.ESRI_IMAGERY.displayName)
+
+        val gps = app.atmos.weather.ui.radar.DeviceGpsPoint(
+            latitude = 37.422,
+            longitude = -122.084,
+            accuracyMeters = 12.5f,
+            label = "Mountain View"
+        )
+        assertEquals(37.422, gps.latitude, 0.0001)
+        assertEquals(-122.084, gps.longitude, 0.0001)
+        assertEquals("Mountain View", gps.label)
+    }
+
+    @Test
+    fun testMercatorProjectionAndTileUrls() {
+        val lat = 51.5074
+        val lon = -0.1278
+        val zoom = 10.0
+        val wx = app.atmos.weather.ui.radar.MercatorProjection.lonToWorldX(lon, zoom)
+        val wy = app.atmos.weather.ui.radar.MercatorProjection.latToWorldY(lat, zoom)
+        assertEquals(lon, app.atmos.weather.ui.radar.MercatorProjection.worldXToLon(wx, zoom), 0.0001)
+        assertEquals(lat, app.atmos.weather.ui.radar.MercatorProjection.worldYToLat(wy, zoom), 0.0001)
+        assertEquals(-179.0, app.atmos.weather.ui.radar.MercatorProjection.wrapLon(181.0), 0.0001)
+        assertEquals(3, app.atmos.weather.ui.radar.MercatorProjection.wrapTileX(-1, 4))
+
+        val streetUrls = app.atmos.weather.ui.radar.RadarTileLoader.basemapCandidateUrls(
+            app.atmos.weather.ui.radar.BasemapType.OPEN_STREET_MAP,
+            10, 511, 340
+        )
+        assertTrue(streetUrls.size >= 3)
+        assertTrue(streetUrls[0].contains("cartocdn.com"))
+    }
+
+    @Test
+    fun testNewPreferencesAndRadarDefaults() {
+        val prefs = app.atmos.weather.data.model.UserPreferences()
+        assertFalse(prefs.onboardingCompleted)
+        assertEquals(app.atmos.weather.data.model.AqiScale.US_EPA, prefs.aqiScale)
+        assertEquals(50, prefs.rainAlertThresholdPercent)
+        assertEquals(app.atmos.weather.data.model.RadarPlaybackSpeed.NORMAL, prefs.radarPlaybackSpeed)
+        assertEquals(app.atmos.weather.data.model.DefaultRadarLayerPref.PRECIPITATION, prefs.defaultRadarLayer)
+        assertEquals(app.atmos.weather.data.model.DefaultBasemapPref.STREET, prefs.defaultBasemap)
+        assertTrue(prefs.homeSections.showSmartInsights)
+
+        assertEquals(1350L, app.atmos.weather.data.model.RadarPlaybackSpeed.SLOW.delayMillis)
+        assertEquals(900L, app.atmos.weather.data.model.RadarPlaybackSpeed.NORMAL.delayMillis)
+        assertEquals(500L, app.atmos.weather.data.model.RadarPlaybackSpeed.FAST.delayMillis)
+    }
+
+    @Test
+    fun testAndroidAutoWeatherFormatter() {
+        val prefs = app.atmos.weather.data.model.UserPreferences(
+            tempUnit = TemperatureUnit.CELSIUS,
+            speedUnit = WindSpeedUnit.KMH
+        )
+        val loc = app.atmos.weather.data.model.LocationItem(
+            id = "auto_loc",
+            name = "Melbourne",
+            country = "Australia",
+            latitude = -37.81,
+            longitude = 144.96,
+            timezone = "Australia/Melbourne"
+        )
+        val stormCurrent = app.atmos.weather.data.model.CurrentWeather(
+            temperature = 19.0,
+            apparentTemperature = 18.0,
+            weatherCode = 95,
+            condition = WeatherCondition.THUNDERSTORM,
+            isDay = true,
+            humidity = 88,
+            windSpeed = 48.0,
+            windDirection = 220.0,
+            pressure = 1004.0,
+            uvIndex = 3.0,
+            visibility = 6.0,
+            dewPoint = 16.0,
+            timestamp = 0L
+        )
+        val sun = app.atmos.weather.data.model.SunriseSunsetData(
+            sunriseTime = "06:00",
+            sunsetTime = "20:00",
+            sunriseEpoch = 0L,
+            sunsetEpoch = 100L,
+            sunProgress = 0.5f,
+            isDay = true,
+            daylightRemainingText = "6h remaining",
+            daylightDurationText = "14h"
+        )
+        val overview = app.atmos.weather.data.model.WeatherOverview(
+            location = loc,
+            current = stormCurrent,
+            hourly = emptyList(),
+            daily = emptyList(),
+            sunriseSunset = sun
+        )
+
+        val advisory = app.atmos.weather.auto.CarWeatherFormatter.buildDrivingAdvisory(overview, prefs)
+        assertTrue(advisory.contains("Storm"))
+        assertEquals("19°", app.atmos.weather.auto.CarWeatherFormatter.shortMarkerTemp(19.0, prefs))
+        val dist = app.atmos.weather.auto.CarWeatherFormatter.distanceKm(-37.81, 144.96, -33.86, 151.20)
+        assertTrue(dist > 600.0 && dist < 800.0)
+    }
 }

@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 @Composable
 fun AirQualityCard(
     airQuality: AirQualityData?,
+    aqiScale: app.atmos.weather.data.model.AqiScale = app.atmos.weather.data.model.AqiScale.US_EPA,
     onHaptic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -49,6 +50,19 @@ fun AirQualityCard(
     var showDialog by remember { mutableStateOf(false) }
     val category = airQuality.category
     val catColor = category.color
+    val aqiBadgeText = when (aqiScale) {
+        app.atmos.weather.data.model.AqiScale.US_EPA -> "US AQI ${airQuality.aqi}"
+        app.atmos.weather.data.model.AqiScale.EUROPEAN_EAQI -> {
+            val eaqi = when {
+                airQuality.pm25 <= 10.0 -> "1 • Good"
+                airQuality.pm25 <= 20.0 -> "2 • Fair"
+                airQuality.pm25 <= 25.0 -> "3 • Mod"
+                airQuality.pm25 <= 50.0 -> "4 • Poor"
+                else -> "5 • Very Poor"
+            }
+            "EAQI $eaqi"
+        }
+    }
 
     Card(
         modifier = modifier
@@ -105,7 +119,7 @@ fun AirQualityCard(
 
                 // AQI Number Pill
                 SurfaceBadge(
-                    text = "AQI ${airQuality.aqi}",
+                    text = aqiBadgeText,
                     badgeColor = catColor
                 )
             }

@@ -38,4 +38,29 @@ class WeatherCache(private val context: Context) {
             null
         }
     }
+
+    suspend fun getMostRecentWeather(): WeatherOverview? = withContext(Dispatchers.IO) {
+        try {
+            val newest = cacheDir.listFiles { f -> f.extension == "json" }
+                ?.maxByOrNull { it.lastModified() }
+                ?: return@withContext null
+            json.decodeFromString<WeatherOverview>(newest.readText())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun clearAllCache(): Int = withContext(Dispatchers.IO) {
+        val files = cacheDir.listFiles() ?: return@withContext 0
+        var deleted = 0
+        files.forEach { file ->
+            if (file.delete()) deleted++
+        }
+        deleted
+    }
+
+    suspend fun getCacheStats(): Pair<Int, Long> = withContext(Dispatchers.IO) {
+        val files = cacheDir.listFiles { f -> f.extension == "json" } ?: return@withContext 0 to 0L
+        files.size to files.sumOf { it.length() }
+    }
 }
