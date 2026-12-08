@@ -1,6 +1,7 @@
 package app.atmos.weather.ui.weather
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -62,6 +63,7 @@ import app.atmos.weather.data.model.UserPreferences
 import app.atmos.weather.data.model.UvSensitivity
 import app.atmos.weather.data.model.WeatherOverview
 import app.atmos.weather.data.model.formatDaySummary
+import app.atmos.weather.data.model.formatUvIndex
 import app.atmos.weather.sensors.ParallaxOffset
 import app.atmos.weather.sensors.rememberGyroscopeParallax
 import app.atmos.weather.ui.components.AirQualityCard
@@ -182,7 +184,11 @@ fun WeatherScreen(
                             putExtra(Intent.EXTRA_SUBJECT, "Atmos Weather for ${ov.location.name}")
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Weather"))
+                        try {
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Weather"))
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Unable to open share menu", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 },
                 onRefresh = {
@@ -651,7 +657,7 @@ private fun WeatherContent(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "UV Advisory: $uvCategory (%.1f)".format(uvVal),
+                                text = "UV Advisory: $uvCategory (${formatUvIndex(uvVal)})",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color(0xFFE65100)
                             )
@@ -817,7 +823,7 @@ private fun WeatherContent(
                     )
                     if (today != null) {
                         Text(
-                            text = "• Temperature Range: ${preferences.tempUnit.formatWithUnit(today.tempMin)} to ${preferences.tempUnit.formatWithUnit(today.tempMax)}\n• Precipitation Chance: ${today.precipitationProbabilityMax}% (${preferences.precipUnit.format(today.precipitationSum)})\n• Peak UV Index: %.1f\n• Daylight: ${preferences.timeFormat.formatTimeString(today.sunrise)} — ${preferences.timeFormat.formatTimeString(today.sunset)}".format(today.uvIndexMax),
+                            text = "• Temperature Range: ${preferences.tempUnit.formatWithUnit(today.tempMin)} to ${preferences.tempUnit.formatWithUnit(today.tempMax)}\n• Precipitation Chance: ${today.precipitationProbabilityMax}% (${preferences.precipUnit.format(today.precipitationSum)})\n• Peak UV Index: ${formatUvIndex(today.uvIndexMax)}\n• Daylight: ${preferences.timeFormat.formatTimeString(today.sunrise)} — ${preferences.timeFormat.formatTimeString(today.sunset)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -847,11 +853,9 @@ private fun WeatherContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val coords = String.format(java.util.Locale.US, "%.3f, %.3f", overview.location.latitude, overview.location.longitude)
                     Text(
-                        text = "• Location: ${overview.location.displayName}\n• Coordinates: %.3f, %.3f\n• Last Synced: $updatedText\n• Mode: ${if (overview.isCached) "Cached Offline Fallback" else "Live Telemetry"}".format(
-                            overview.location.latitude,
-                            overview.location.longitude
-                        ),
+                        text = "• Location: ${overview.location.displayName}\n• Coordinates: $coords\n• Last Synced: $updatedText\n• Mode: ${if (overview.isCached) "Cached Offline Fallback" else "Live Telemetry"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -901,7 +905,7 @@ private fun WeatherContent(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Current UV Index: %.1f".format(uvVal),
+                        text = "Current UV Index: ${formatUvIndex(uvVal)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = Color(0xFFE65100)
                     )

@@ -8,9 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.atmos.weather.data.model.ThemeMode
@@ -45,10 +50,23 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val preferences by settingsViewModel.userPreferences.collectAsStateWithLifecycle()
+            val loadedPreferences by settingsViewModel.loadedUserPreferences.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+
+            val preferences = loadedPreferences
+            if (preferences == null) {
+                AtmosTheme(darkTheme = systemDark) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+                return@setContent
+            }
 
             val isDark = when (preferences.themeMode) {
-                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }

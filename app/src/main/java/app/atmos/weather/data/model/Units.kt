@@ -1,6 +1,13 @@
 package app.atmos.weather.data.model
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
+
+fun formatUvIndex(uv: Double): String =
+    String.format(Locale.US, "%.1f", if (uv.isNaN() || uv.isInfinite()) 0.0 else uv.coerceAtLeast(0.0))
+
+fun formatOneDecimal(value: Double): String =
+    String.format(Locale.US, "%.1f", if (value.isNaN() || value.isInfinite()) 0.0 else value)
 
 @Serializable
 enum class TemperatureUnit(val symbol: String) {
@@ -38,7 +45,7 @@ enum class WindSpeedUnit(val symbol: String) {
             MS -> kmh / 3.6
             KNOTS -> kmh * 0.539957
         }
-        return "%.1f %s".format(converted, symbol)
+        return String.format(Locale.US, "%.1f %s", converted, symbol)
     }
 }
 
@@ -57,7 +64,7 @@ enum class PressureUnit(val symbol: String) {
             MMHG -> hpa * 0.750062
         }
         return when (this) {
-            INHG -> "%.2f %s".format(converted, symbol)
+            INHG -> String.format(Locale.US, "%.2f %s", converted, symbol)
             else -> "${Math.round(converted)} $symbol"
         }
     }
@@ -73,7 +80,7 @@ enum class PrecipitationUnit(val symbol: String) {
             MILLIMETERS -> mm
             INCHES -> mm / 25.4
         }
-        return "%.1f %s".format(value, symbol)
+        return String.format(Locale.US, "%.1f %s", value, symbol)
     }
 }
 
@@ -87,7 +94,7 @@ enum class VisibilityUnit(val symbol: String) {
             KILOMETERS -> km
             MILES -> km * 0.621371
         }
-        return "%.1f %s".format(value, symbol)
+        return String.format(Locale.US, "%.1f %s", value, symbol)
     }
 }
 
@@ -113,7 +120,7 @@ enum class TimeFormat {
         val minute = parts[1].toIntOrNull() ?: return trimmed
 
         return when (this) {
-            H24 -> "%02d:%02d".format(hour, minute)
+            H24 -> String.format(Locale.US, "%02d:%02d", hour, minute)
             H12 -> {
                 val amPm = if (hour < 12) "AM" else "PM"
                 val h12 = when {
@@ -121,14 +128,14 @@ enum class TimeFormat {
                     hour > 12 -> hour - 12
                     else -> hour
                 }
-                if (minute == 0) "$h12 $amPm" else "$h12:%02d $amPm".format(minute)
+                if (minute == 0) "$h12 $amPm" else String.format(Locale.US, "%d:%02d %s", h12, minute, amPm)
             }
         }
     }
 
     fun formatEpochMillis(epochMillis: Long): String {
         val pattern = if (this == H24) "HH:mm" else "h:mm a"
-        val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault())
+        val sdf = java.text.SimpleDateFormat(pattern, Locale.getDefault())
         return sdf.format(java.util.Date(epochMillis))
     }
 }

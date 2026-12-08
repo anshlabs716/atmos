@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -96,6 +97,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -110,6 +112,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -170,6 +173,9 @@ fun SettingsScreen(
     var showShortcutDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
+    var fgLaunchTimestampMs by remember { mutableLongStateOf(0L) }
+    var bgLaunchTimestampMs by remember { mutableLongStateOf(0L) }
+    var notifLaunchTimestampMs by remember { mutableLongStateOf(0L) }
 
     // Re-check system permissions & battery optimization status whenever returning from Android Settings
     DisposableEffect(lifecycleOwner) {
@@ -187,24 +193,37 @@ fun SettingsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         permissionRefreshTick++
+        val elapsedMs = System.currentTimeMillis() - notifLaunchTimestampMs
         if (isGranted) {
             viewModel.toggleAlertNotifications(true)
             WeatherSyncWorker.sendTestNotification(context)
+        } else if (elapsedMs < 350L) {
+            openNotificationAppSettings(context)
         }
     }
 
     // Runtime Permission Launcher for Foreground Location
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
+    ) { grants ->
         permissionRefreshTick++
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val elapsedMs = System.currentTimeMillis() - fgLaunchTimestampMs
+        if (!granted && elapsedMs < 350L) {
+            openAppDetailsSettings(context, "Allow Location access in App Settings")
+        }
     }
 
     // Runtime Permission Launcher for Background Location
     val backgroundLocationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
+    ) { granted ->
         permissionRefreshTick++
+        val elapsedMs = System.currentTimeMillis() - bgLaunchTimestampMs
+        if (!granted && elapsedMs < 400L) {
+            openAppDetailsSettings(context, "Tap Permissions → Location → Allow all the time")
+        }
     }
 
     LazyColumn(
@@ -551,8 +570,8 @@ fun SettingsScreen(
                 )
 
                 SettingSwitchRow(
-                    title = "7-Day Daily Forecast",
-                    subtitle = "Show week-ahead weather and temperature ranges",
+                    title = "16-Day Daily Forecast",
+                    subtitle = "Show extended 16-day outlook and temperature ranges",
                     icon = Icons.Outlined.Dashboard,
                     checked = sections.showDaily,
                     onCheckedChange = { checked ->
@@ -837,6 +856,7 @@ fun SettingsScreen(
                     testTag = "perm_location_btn",
                     onRequest = {
                         triggerHaptic()
+                        fgLaunchTimestampMs = System.currentTimeMillis()
                         locationPermissionLauncher.launch(
                             arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -856,19 +876,15 @@ fun SettingsScreen(
                     onRequest = {
                         triggerHaptic()
                         if (!hasForegroundLoc) {
+                            fgLaunchTimestampMs = System.currentTimeMillis()
                             locationPermissionLauncher.launch(
                                 arrayOf(
                                     Manifest.permission.ACCESS_FINE_LOCATION,
                                     Manifest.permission.ACCESS_COARSE_LOCATION
                                 )
                             )
-                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            // Android 11+ requires navigating to App Info -> Location -> Allow all the time
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            context.startActivity(intent)
                         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            bgLaunchTimestampMs = System.currentTimeMillis()
                             backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         }
                     }
@@ -884,6 +900,7 @@ fun SettingsScreen(
                     onRequest = {
                         triggerHaptic()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifLaunchTimestampMs = System.currentTimeMillis()
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
@@ -976,6 +993,7 @@ fun SettingsScreen(
                         onClick = {
                             triggerHaptic()
                             if (!hasNotification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notifLaunchTimestampMs = System.currentTimeMillis()
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 val sent = WeatherSyncWorker.sendTestNotification(context)
@@ -986,24 +1004,30 @@ fun SettingsScreen(
                                 ).show()
                             }
                         },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("test_notification_btn"),
                         shape = RoundedCornerShape(16.dp)
                     ) {
-                        Text("Send Test Alert", fontSize = 12.sp)
+                        Text(
+                            text = "Test Alert",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Button(
                         onClick = {
                             triggerHaptic()
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            context.startActivity(intent)
+                            openAppDetailsSettings(context)
                         },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("open_app_settings_btn"),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -1011,7 +1035,12 @@ fun SettingsScreen(
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     ) {
-                        Text("App Info Settings", fontSize = 12.sp)
+                        Text(
+                            text = "App Settings",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1277,9 +1306,12 @@ private fun WidgetPinCard(
             Button(
                 onClick = onPin,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag(buttonTag)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .heightIn(min = 42.dp)
+                    .testTag(buttonTag)
             ) {
-                Text("Add", fontSize = 12.sp)
+                Text("Add", fontSize = 12.sp, maxLines = 1)
             }
         }
     }
@@ -1317,6 +1349,32 @@ private fun openBatteryOptimizationSettings(context: Context) {
         } catch (_: Exception) {
             Toast.makeText(context, "Unable to open battery settings", Toast.LENGTH_SHORT).show()
         }
+    }
+}
+
+private fun openAppDetailsSettings(context: Context, toastHint: String? = null) {
+    try {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+        }
+        context.startActivity(intent)
+        if (!toastHint.isNullOrBlank()) {
+            Toast.makeText(context, toastHint, Toast.LENGTH_LONG).show()
+        }
+    } catch (_: Exception) {
+        Toast.makeText(context, "Unable to open app settings", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun openNotificationAppSettings(context: Context) {
+    try {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        context.startActivity(intent)
+        Toast.makeText(context, "Enable Notifications for Atmos", Toast.LENGTH_LONG).show()
+    } catch (_: Exception) {
+        openAppDetailsSettings(context, "Enable Notifications for Atmos")
     }
 }
 
@@ -1584,12 +1642,15 @@ private fun PermissionStatusItem(
             Button(
                 onClick = onRequest,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag(testTag),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .heightIn(min = 42.dp)
+                    .testTag(testTag),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
             ) {
-                Text("Allow", fontSize = 12.sp)
+                Text("Allow", fontSize = 12.sp, maxLines = 1)
             }
         }
     }

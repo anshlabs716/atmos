@@ -47,7 +47,12 @@ import app.atmos.weather.data.model.PrecipitationUnit
 import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.TimeFormat
 import app.atmos.weather.data.model.WeatherIconStyle
+import app.atmos.weather.data.model.formatUvIndex
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun DailyForecastSection(
@@ -78,7 +83,7 @@ fun DailyForecastSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "7-Day Forecast",
+                text = "${daily.size}-Day Forecast",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -170,7 +175,7 @@ fun DailyForecastSection(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "• Rain Chance: ${day.precipitationProbabilityMax}% (Expected ${precipUnit.format(day.precipitationSum)})\n• Peak UV Index: %.1f ($uvCat)\n• Sunrise: ${timeFormat.formatTimeString(day.sunrise)}\n• Sunset: ${timeFormat.formatTimeString(day.sunset)}".format(day.uvIndexMax),
+                        text = "• Rain Chance: ${day.precipitationProbabilityMax}% (Expected ${precipUnit.format(day.precipitationSum)})\n• Peak UV Index: ${formatUvIndex(day.uvIndexMax)} ($uvCat)\n• Sunrise: ${timeFormat.formatTimeString(day.sunrise)}\n• Sunset: ${timeFormat.formatTimeString(day.sunset)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -213,12 +218,29 @@ private fun DailyForecastRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = item.dayName,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (isFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.width(56.dp)
-            )
+            val shortDate = remember(item.dateIso) {
+                runCatching {
+                    LocalDate.parse(item.dateIso)
+                        .format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
+                }.getOrDefault("")
+            }
+            Column(modifier = Modifier.width(64.dp)) {
+                Text(
+                    text = item.dayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isFirst) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                if (shortDate.isNotBlank()) {
+                    Text(
+                        text = shortDate,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
+                }
+            }
 
             val icon = getWeatherIcon(item.condition.group, isDay = true, iconStyle = iconStyle)
             Icon(
@@ -355,7 +377,7 @@ private fun DailyForecastRow(
                         )
                         Column {
                             Text(
-                                text = "UV %.0f".format(item.uvIndexMax),
+                                text = "UV ${item.uvIndexMax.roundToInt()}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )

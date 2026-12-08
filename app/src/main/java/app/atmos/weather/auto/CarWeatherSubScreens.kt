@@ -179,7 +179,7 @@ class CarDailyScreen(
         }
 
         return ListTemplate.Builder()
-            .setTitle("${overview.location.name} 7-Day")
+            .setTitle("${overview.location.name} ${overview.daily.size}-Day")
             .setHeaderAction(Action.BACK)
             .setSingleList(listBuilder.build())
             .build()

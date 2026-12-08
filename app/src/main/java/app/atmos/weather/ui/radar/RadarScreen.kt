@@ -212,6 +212,7 @@ fun RadarScreen(
             selectedLayer = selectedLayer,
             radarHost = radarHost,
             radarFrame = currentFrame,
+            allRadarFrames = frames,
             gridPoints = gridPoints,
             tempUnit = userPreferences.tempUnit,
             speedUnit = userPreferences.speedUnit,

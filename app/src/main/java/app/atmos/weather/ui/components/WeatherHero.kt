@@ -73,6 +73,7 @@ import app.atmos.weather.data.model.DailyForecast
 import app.atmos.weather.data.model.TemperatureUnit
 import app.atmos.weather.data.model.WeatherConditionGroup
 import app.atmos.weather.data.model.WindSpeedUnit
+import app.atmos.weather.data.model.formatUvIndex
 import app.atmos.weather.sensors.ParallaxOffset
 import app.atmos.weather.ui.theme.OutfitFontFamily
 import kotlin.math.cos
@@ -455,7 +456,7 @@ fun WeatherHero(
                         )
                         HeroMiniTelemetryPill(
                             icon = Icons.Outlined.WbSunny,
-                            label = "UV %.1f".format(current.uvIndex),
+                            label = "UV ${formatUvIndex(current.uvIndex)}",
                             tint = Color(0xFFFFD54F),
                             testTag = "hero_uv_chip",
                             onClick = {
@@ -499,7 +500,7 @@ fun WeatherHero(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "• Time of Day: ${if (isDay) "Daytime" else "Nighttime"}\n• Humidity: ${current.humidity}% (Dew Point ${tempUnit.formatWithUnit(current.dewPoint)})\n• Wind: ${speedUnit.format(current.windSpeed)}\n• UV Index: %.1f".format(current.uvIndex),
+                            text = "• Time of Day: ${if (isDay) "Daytime" else "Nighttime"}\n• Humidity: ${current.humidity}% (Dew Point ${tempUnit.formatWithUnit(current.dewPoint)})\n• Wind: ${speedUnit.format(current.windSpeed)}\n• UV Index: ${formatUvIndex(current.uvIndex)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -533,7 +534,7 @@ fun WeatherHero(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "• Current: ${tempUnit.formatWithUnit(current.temperature)}\n• Feels Like: ${tempUnit.formatWithUnit(current.apparentTemperature)}\n• Peak UV today: %.1f".format(todayForecast.uvIndexMax),
+                                text = "• Current: ${tempUnit.formatWithUnit(current.temperature)}\n• Feels Like: ${tempUnit.formatWithUnit(current.apparentTemperature)}\n• Peak UV today: ${formatUvIndex(todayForecast.uvIndexMax)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

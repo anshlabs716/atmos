@@ -512,6 +512,7 @@ class RadarViewModel(
     }
 
     fun refreshRadar() {
+        tileLoader.clearFailureBackoffs()
         viewModelScope.launch {
             fetchLiveRadarFrames()
             val center = _myDeviceLocation.value?.let { it.latitude to it.longitude }
@@ -568,15 +569,17 @@ class RadarViewModel(
             val latestSatPath = satFrames.lastOrNull()?.path.orEmpty()
 
             var id = 0
-            past.takeLast(5).forEachIndexed { idx, frame ->
+            val pastSlice = past.takeLast(7)
+            pastSlice.forEachIndexed { idx, frame ->
                 val timeStr = formatter.format(Date(frame.time * 1000))
-                val satPath = satFrames.getOrNull((satFrames.size - 5 + idx).coerceAtLeast(0))?.path ?: latestSatPath
+                val satIdx = (satFrames.size - pastSlice.size + idx).coerceAtLeast(0)
+                val satPath = satFrames.getOrNull(satIdx)?.path ?: latestSatPath
                 parsedFrames.add(
                     RealRadarFrame(
                         id = id++,
                         timestampSeconds = frame.time,
-                        timeLabel = timeStr,
-                        isPast = true,
+                        timeLabel = if (nowcast.isEmpty() && idx == pastSlice.lastIndex) "Now" else timeStr,
+                        isPast = idx < pastSlice.lastIndex || nowcast.isNotEmpty(),
                         isNowcast = false,
                         path = frame.path,
                         satellitePath = satPath

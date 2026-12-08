@@ -248,7 +248,7 @@ class CarWeatherHomeScreen(carContext: CarContext) : Screen(carContext) {
             )
             .addTab(
                 Tab.Builder()
-                    .setTitle("7-Day")
+                    .setTitle("16-Day")
                     .setIcon(dailyIcon)
                     .setContentId(TAB_DAILY)
                     .build()
@@ -418,13 +418,13 @@ class CarWeatherHomeScreen(carContext: CarContext) : Screen(carContext) {
                 )
             }
         } else {
-            listBuilder.setNoItemsMessage("7-day forecast loading…")
+            listBuilder.setNoItemsMessage("Extended forecast loading…")
         }
 
         val builder = ListTemplate.Builder()
             .setSingleList(listBuilder.build())
         if (!embeddedInTab) {
-            builder.setTitle("7-Day Outlook")
+            builder.setTitle("Extended Outlook")
             builder.setHeaderAction(Action.BACK)
         }
         return builder.build()
@@ -542,7 +542,7 @@ class CarWeatherHomeScreen(carContext: CarContext) : Screen(carContext) {
             )
             itemList.addItem(
                 Row.Builder()
-                    .setTitle("7-Day Forecast")
+                    .setTitle("${overview.daily.size}-Day Forecast")
                     .addText("Daily temperatures and rain probabilities")
                     .setBrowsable(true)
                     .setOnClickListener {

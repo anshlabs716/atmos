@@ -82,6 +82,7 @@ fun InteractiveRadarMap(
     selectedLayer: RadarLayer,
     radarHost: String,
     radarFrame: RealRadarFrame?,
+    allRadarFrames: List<RealRadarFrame> = emptyList(),
     gridPoints: List<RadarGridPoint>,
     tempUnit: TemperatureUnit,
     speedUnit: WindSpeedUnit,
@@ -215,6 +216,50 @@ fun InteractiveRadarMap(
             if (dx < -wSize / 2.0) dx += wSize
             val dy = MercatorProjection.latToWorldY(lat, z) - centerWY
             return Offset((widthPx / 2.0 + dx).toFloat(), (heightPx / 2.0 + dy).toFloat())
+        }
+
+        // Prefetch visible radar tiles for all animation frames whenever frames load or camera settles
+        LaunchedEffect(radarHost, allRadarFrames, selectedLayer, camLat, camLon, camZoom, widthPx, heightPx) {
+            val isPrecipOrClouds = selectedLayer == RadarLayer.PRECIPITATION || selectedLayer == RadarLayer.CLOUDS
+            if (!isPrecipOrClouds || radarHost.isBlank() || allRadarFrames.isEmpty() || widthPx <= 0f || heightPx <= 0f) {
+                return@LaunchedEffect
+            }
+            kotlinx.coroutines.delay(140)
+            val z = camZoom.toDouble()
+            val baseZoom = floor(z).toInt().coerceIn(2, 17)
+            val radarZoom = min(baseZoom, 6)
+            val radarTileScale = 2.0.pow(z - radarZoom)
+            val radarTilePx = MercatorProjection.TILE_SIZE * radarTileScale
+            val radarTilesPerAxis = 1 shl radarZoom
+            val centerWX = MercatorProjection.lonToWorldX(camLon, z)
+            val centerWY = MercatorProjection.latToWorldY(camLat, z)
+            val topLeftWX = centerWX - widthPx / 2.0
+            val topLeftWY = centerWY - heightPx / 2.0
+
+            val rStartX = floor(topLeftWX / radarTilePx).toInt()
+            val rEndX = ceil((topLeftWX + widthPx) / radarTilePx).toInt()
+            val rStartY = max(0, floor(topLeftWY / radarTilePx).toInt())
+            val rEndY = min(radarTilesPerAxis - 1, ceil((topLeftWY + heightPx) / radarTilePx).toInt())
+            val isClouds = selectedLayer == RadarLayer.CLOUDS
+
+            allRadarFrames.forEach { frame ->
+                val fPath = if (isClouds) frame.satellitePath else frame.path
+                if (fPath.isNotBlank()) {
+                    val fSourceId = "rv_${selectedLayer.name}_${fPath.hashCode()}"
+                    for (rx in rStartX..rEndX) {
+                        val wrappedRX = MercatorProjection.wrapTileX(rx, radarTilesPerAxis)
+                        for (ry in rStartY..rEndY) {
+                            val rKey = TileKey(fSourceId, radarZoom, wrappedRX, ry)
+                            tileLoader.requestTile(
+                                key = rKey,
+                                candidateUrls = listOf(
+                                    RadarTileLoader.radarTileUrl(radarHost, fPath, isClouds, radarZoom, wrappedRX, ry)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Canvas(
@@ -354,7 +399,7 @@ fun InteractiveRadarMap(
                 }
             }
 
-            // 3. Render RainViewer Live Precipitation or Cloud Satellite Layer (scaled smoothly past zoom 7)
+            // 3. Render RainViewer Live Precipitation or Cloud Satellite Layer (zoom <= 6 for fast reliable coverage + double-buffering)
             val isPrecipOrClouds = selectedLayer == RadarLayer.PRECIPITATION || selectedLayer == RadarLayer.CLOUDS
             val overlayPath = if (selectedLayer == RadarLayer.CLOUDS) {
                 radarFrame?.satellitePath.orEmpty()
@@ -362,7 +407,7 @@ fun InteractiveRadarMap(
                 radarFrame?.path.orEmpty()
             }
             if (isPrecipOrClouds && radarHost.isNotBlank() && overlayPath.isNotBlank()) {
-                val radarZoom = min(baseZoom, 7)
+                val radarZoom = min(baseZoom, 6)
                 val radarTileScale = 2.0.pow(z - radarZoom)
                 val radarTilePx = MercatorProjection.TILE_SIZE * radarTileScale
                 val radarTilesPerAxis = 1 shl radarZoom
@@ -374,7 +419,8 @@ fun InteractiveRadarMap(
                 val rEndY = min(radarTilesPerAxis - 1, ceil((topLeftWY + size.height) / radarTilePx).toInt())
 
                 val isClouds = selectedLayer == RadarLayer.CLOUDS
-                val overlayAlpha = if (isClouds) 0.58f else 0.70f
+                val overlayAlpha = if (isClouds) 0.58f else 0.74f
+                val activeFrameIdx = allRadarFrames.indexOfFirst { it.id == radarFrame?.id }
 
                 for (rx in rStartX..rEndX) {
                     val wrappedRX = MercatorProjection.wrapTileX(rx, radarTilesPerAxis)
@@ -397,6 +443,36 @@ fun InteractiveRadarMap(
                                 alpha = overlayAlpha
                             )
                         } else {
+                            // Double-buffer: keep showing nearest already-cached frame tile while target tile loads
+                            if (allRadarFrames.isNotEmpty()) {
+                                val searchOrder = allRadarFrames.indices.sortedBy { idx ->
+                                    if (activeFrameIdx >= 0) kotlin.math.abs(idx - activeFrameIdx) else idx
+                                }
+                                for (idx in searchOrder) {
+                                    val candidate = allRadarFrames[idx]
+                                    val cPath = if (isClouds) candidate.satellitePath else candidate.path
+                                    if (cPath.isNotBlank() && cPath != overlayPath) {
+                                        val fallbackKey = TileKey(
+                                            sourceId = "rv_${selectedLayer.name}_${cPath.hashCode()}",
+                                            z = radarZoom,
+                                            x = wrappedRX,
+                                            y = ry
+                                        )
+                                        val fallbackBmp = tileLoader.getCachedTile(fallbackKey)
+                                        if (fallbackBmp != null) {
+                                            drawImage(
+                                                image = fallbackBmp,
+                                                srcOffset = IntOffset.Zero,
+                                                srcSize = IntSize(fallbackBmp.width, fallbackBmp.height),
+                                                dstOffset = IntOffset(rDstX, rDstY),
+                                                dstSize = rDstSize,
+                                                alpha = overlayAlpha * 0.85f
+                                            )
+                                            break
+                                        }
+                                    }
+                                }
+                            }
                             tileLoader.requestTile(
                                 key = rKey,
                                 candidateUrls = listOf(

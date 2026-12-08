@@ -53,7 +53,7 @@ internal data class OpenMeteoCurrent(
     @SerialName("surface_pressure") val surfacePressure: Double = 1013.25,
     @SerialName("wind_speed_10m") val windSpeed10m: Double = 0.0,
     @SerialName("wind_direction_10m") val windDirection10m: Double = 0.0,
-    @SerialName("uv_index") val uvIndex: Double = 0.0
+    @SerialName("uv_index") val uvIndex: Double? = null
 )
 
 @Serializable
@@ -175,6 +175,7 @@ class OpenMeteoProvider(
                         "daily",
                         "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
                     )
+                    parameter("forecast_days", 16)
                     parameter("timezone", "auto")
                 }.body()
 
@@ -246,6 +247,17 @@ class OpenMeteoProvider(
                     tempCelsius = rawCurrent.temperature2m
                 )
 
+                val hourlyUv = forecastResp.hourly?.uvIndex?.getOrNull(currentHourIdx)
+                val resolvedUv = if (!isDaytime) {
+                    0.0
+                } else {
+                    when {
+                        rawCurrent.uvIndex != null && rawCurrent.uvIndex > 0.0 -> rawCurrent.uvIndex
+                        hourlyUv != null && hourlyUv > 0.0 -> hourlyUv
+                        else -> (rawCurrent.uvIndex ?: hourlyUv ?: 0.0).coerceAtLeast(0.0)
+                    }
+                }
+
                 val currentWeather = CurrentWeather(
                     temperature = rawCurrent.temperature2m,
                     apparentTemperature = rawCurrent.apparentTemperature,
@@ -256,7 +268,7 @@ class OpenMeteoProvider(
                     windSpeed = rawCurrent.windSpeed10m,
                     windDirection = rawCurrent.windDirection10m,
                     pressure = rawCurrent.surfacePressure,
-                    uvIndex = rawCurrent.uvIndex,
+                    uvIndex = resolvedUv,
                     visibility = visibility,
                     dewPoint = dewPoint,
                     timestamp = System.currentTimeMillis(),
@@ -315,7 +327,7 @@ class OpenMeteoProvider(
                     }
                 }
 
-                // Parse Daily Forecasts (up to 7 days)
+                // Parse Daily Forecasts (14+ days, up to 16 days)
                 val dailyList = mutableListOf<DailyForecast>()
                 val dailyTimes = forecastResp.daily?.time.orEmpty()
                 val dailyCodes = forecastResp.daily?.weatherCode.orEmpty()
@@ -326,13 +338,16 @@ class OpenMeteoProvider(
                 val dailyPrecipProb = forecastResp.daily?.precipitationProbabilityMax.orEmpty()
 
                 for (i in dailyTimes.indices) {
-                    if (i >= 7) break
                     val dateIso = dailyTimes[i]
                     val dayName = try {
                         val ld = LocalDate.parse(dateIso)
-                        if (i == 0) "Today" else ld.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                        when (i) {
+                            0 -> "Today"
+                            1 -> "Tomorrow"
+                            else -> ld.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault()))
+                        }
                     } catch (e: Exception) {
-                        if (i == 0) "Today" else "Day $i"
+                        if (i == 0) "Today" else "Day ${i + 1}"
                     }
 
                     val code = dailyCodes.getOrNull(i) ?: 0
@@ -340,7 +355,7 @@ class OpenMeteoProvider(
                     val minT = dailyMinTemps.getOrNull(i) ?: 10.0
                     val sunrise = dailySunrises.getOrNull(i).orEmpty()
                     val sunset = dailySunsets.getOrNull(i).orEmpty()
-                    val uv = dailyUvMax.getOrNull(i) ?: 3.0
+                    val uv = (dailyUvMax.getOrNull(i) ?: if (i == 0) resolvedUv else 0.0).coerceAtLeast(0.0)
                     val precipSum = dailyPrecipSum.getOrNull(i) ?: 0.0
                     val precipProb = dailyPrecipProb.getOrNull(i) ?: 0
 

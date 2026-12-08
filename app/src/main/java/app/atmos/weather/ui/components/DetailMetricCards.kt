@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import app.atmos.weather.data.model.PressureTrend
 import app.atmos.weather.data.model.VisibilityUnit
 import app.atmos.weather.data.model.WindSpeedUnit
+import app.atmos.weather.data.model.formatUvIndex
 
 @Composable
 fun DetailMetricCards(
@@ -200,7 +201,7 @@ fun DetailMetricCards(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Current UV Level: %.1f".format(current.uvIndex),
+                        text = "Current UV Level: ${formatUvIndex(current.uvIndex)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -499,7 +500,7 @@ private fun UvIndexFeatureCard(
 
             Column {
                 Text(
-                    text = "%.1f".format(uvIndex),
+                    text = formatUvIndex(uvIndex),
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

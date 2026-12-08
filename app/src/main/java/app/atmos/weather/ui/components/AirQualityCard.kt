@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import app.atmos.weather.data.model.formatOneDecimal
 
 @Composable
 fun AirQualityCard(
@@ -145,12 +146,12 @@ fun AirQualityCard(
             ) {
                 MetricPill(
                     label = "PM2.5",
-                    value = "%.1f µg/m³".format(airQuality.pm25),
+                    value = "${formatOneDecimal(airQuality.pm25)} µg/m³",
                     modifier = Modifier.weight(1f)
                 )
                 MetricPill(
                     label = "PM10",
-                    value = "%.1f µg/m³".format(airQuality.pm10),
+                    value = "${formatOneDecimal(airQuality.pm10)} µg/m³",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -184,7 +185,7 @@ fun AirQualityCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "• PM2.5: %.1f µg/m³ (Fine respirable particles)\n• PM10: %.1f µg/m³ (Inhalable dust and pollen)${if (airQuality.ozone != null) "\n• Ozone (O₃): %.1f µg/m³".format(airQuality.ozone) else ""}${if (airQuality.nitrogenDioxide != null) "\n• NO₂: %.1f µg/m³".format(airQuality.nitrogenDioxide) else ""}".trimIndent(),
+                        text = "• PM2.5: ${formatOneDecimal(airQuality.pm25)} µg/m³ (Fine respirable particles)\n• PM10: ${formatOneDecimal(airQuality.pm10)} µg/m³ (Inhalable dust and pollen)${airQuality.ozone?.let { "\n• Ozone (O₃): ${formatOneDecimal(it)} µg/m³" } ?: ""}${airQuality.nitrogenDioxide?.let { "\n• NO₂: ${formatOneDecimal(it)} µg/m³" } ?: ""}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

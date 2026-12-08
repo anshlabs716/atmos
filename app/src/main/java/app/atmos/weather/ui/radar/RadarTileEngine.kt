@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.asinh
 import kotlin.math.atan
@@ -97,16 +98,21 @@ class RadarTileLoader(
     private val httpClient: HttpClient,
     private val scope: CoroutineScope
 ) {
-    // Cache ~220 decoded 256x256 tiles across basemap & radar layers for instant zero-flash pan/zoom
-    private val memoryCache = LruCache<String, ImageBitmap>(220)
+    // Cache ~360 decoded 256x256 tiles across basemap & multi-frame radar playback for flicker-free looping
+    private val memoryCache = LruCache<String, ImageBitmap>(360)
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val failedUntilEpoch = ConcurrentHashMap<String, Long>()
-    private val downloadSemaphore = Semaphore(6)
+    private val downloadSemaphore = Semaphore(8)
+    private val revisionCounter = AtomicLong(0L)
 
     private val _tileRevision = MutableStateFlow(0L)
     val tileRevision: StateFlow<Long> = _tileRevision.asStateFlow()
 
     fun getCachedTile(key: TileKey): ImageBitmap? = memoryCache.get(key.asCacheKey())
+
+    fun clearFailureBackoffs() {
+        failedUntilEpoch.clear()
+    }
 
     fun findBestParentTile(
         sourceId: String,
@@ -170,10 +176,10 @@ class RadarTileLoader(
                     if (decoded != null) {
                         memoryCache.put(cacheKey, decoded)
                         failedUntilEpoch.remove(cacheKey)
-                        _tileRevision.value = _tileRevision.value + 1L
+                        _tileRevision.value = revisionCounter.incrementAndGet()
                     } else {
                         // Back off failed tile briefly before retrying
-                        failedUntilEpoch[cacheKey] = System.currentTimeMillis() + 12_000L
+                        failedUntilEpoch[cacheKey] = System.currentTimeMillis() + 5_000L
                     }
                 }
             } finally {

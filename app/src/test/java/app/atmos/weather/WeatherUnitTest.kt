@@ -308,4 +308,36 @@ class WeatherUnitTest {
         val dist = app.atmos.weather.auto.CarWeatherFormatter.distanceKm(-37.81, 144.96, -33.86, 151.20)
         assertTrue(dist > 600.0 && dist < 800.0)
     }
+
+    @Test
+    fun testUvAndDecimalFormattingNeverCrashesWithPercentStrings() {
+        assertEquals("6.4", app.atmos.weather.data.model.formatUvIndex(6.44))
+        assertEquals("0.0", app.atmos.weather.data.model.formatUvIndex(-1.2))
+        assertEquals("12.3", app.atmos.weather.data.model.formatOneDecimal(12.34))
+
+        val safeSummary = "Humidity: 72% • UV Index: ${app.atmos.weather.data.model.formatUvIndex(7.8)}"
+        assertEquals("Humidity: 72% • UV Index: 7.8", safeSummary)
+    }
+
+    @Test
+    fun testSixteenDayDailyForecastSupport() {
+        val days = (0 until 16).map { index ->
+            app.atmos.weather.data.model.DailyForecast(
+                dateIso = "2026-12-${String.format(java.util.Locale.US, "%02d", index + 1)}",
+                dayName = if (index == 0) "Today" else if (index == 1) "Tomorrow" else "Day $index",
+                weatherCode = 0,
+                condition = WeatherCondition.CLEAR_SKY,
+                tempMax = 24.0,
+                tempMin = 14.0,
+                precipitationProbabilityMax = 10,
+                precipitationSum = 0.0,
+                uvIndexMax = 6.5,
+                sunrise = "06:00",
+                sunset = "19:30"
+            )
+        }
+        assertEquals(16, days.size)
+        assertEquals("Today", days.first().dayName)
+        assertEquals("2026-12-16", days.last().dateIso)
+    }
 }

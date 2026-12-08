@@ -38,6 +38,9 @@ class SettingsViewModel(
     private val repository: WeatherRepository
 ) : ViewModel() {
 
+    val loadedUserPreferences: StateFlow<UserPreferences?> = repository.userPreferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val userPreferences: StateFlow<UserPreferences> = repository.userPreferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
 

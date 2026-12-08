@@ -190,9 +190,7 @@ class OpenWeatherMapWeatherProvider(
     override suspend fun getFullWeather(location: LocationItem, apiKey: String): Result<WeatherOverview> =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) {
-                return@withContext Result.failure(
-                    IllegalStateException("OpenWeatherMap API key is required. Add it in Settings → Weather Providers.")
-                )
+                return@withContext fallbackDelegate.getFullWeather(location, "")
             }
             try {
                 val curResp: OwmCurrentResponse = client.get("https://api.openweathermap.org/data/2.5/weather") {
@@ -397,7 +395,8 @@ class OpenWeatherMapWeatherProvider(
 
     override suspend fun testConnection(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Please enter a valid API key"))
+            return@withContext fallbackDelegate.testConnection("")
+                .map { "Free Open-Meteo fallback connected — no API key needed" }
         }
         val start = System.currentTimeMillis()
         try {
@@ -550,15 +549,13 @@ class WeatherApiWeatherProvider(
     override suspend fun getFullWeather(location: LocationItem, apiKey: String): Result<WeatherOverview> =
         withContext(Dispatchers.IO) {
             if (apiKey.isBlank()) {
-                return@withContext Result.failure(
-                    IllegalStateException("WeatherAPI key is required. Add it in Settings → Weather Providers.")
-                )
+                return@withContext fallbackDelegate.getFullWeather(location, "")
             }
             try {
                 val resp: WApiForecastResponse = client.get("https://api.weatherapi.com/v1/forecast.json") {
                     parameter("key", apiKey)
                     parameter("q", "${location.latitude},${location.longitude}")
-                    parameter("days", 7)
+                    parameter("days", 14)
                     parameter("aqi", "yes")
                     parameter("alerts", "yes")
                 }.body()
@@ -750,7 +747,8 @@ class WeatherApiWeatherProvider(
 
     override suspend fun testConnection(apiKey: String): Result<String> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Please enter a valid API key"))
+            return@withContext fallbackDelegate.testConnection("")
+                .map { "Free Open-Meteo fallback connected — no API key needed" }
         }
         val start = System.currentTimeMillis()
         try {
@@ -779,7 +777,7 @@ class WeatherApiWeatherProvider(
             !isPm && hRaw == 12 -> 0
             else -> hRaw
         }
-        return "%02d:%02d".format(h24, m)
+        return String.format(Locale.US, "%02d:%02d", h24, m)
     }
 
     private fun mapWApiCodeToWmo(code: Int): Int = when (code) {
